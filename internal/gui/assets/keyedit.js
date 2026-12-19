@@ -72,7 +72,7 @@ window.keyEdit = (row, p, k, name) => {
   const adv = p.keyBalanceAuth ? balanceAuth(p, k, () => done(false))
     : p.keyAccessKey && ((p.keyList || []).length > 1 || k.accessKey) ? accessKey(p, k, () => done(false))
     : p.qianfanPlan && ((p.keyList || []).length > 1 || k.qianfan) ? qianfanSignIn(p, k, () => done(false))
-    : p.qianwenPlan && ((p.keyList || []).length > 1 || k.qianwen) ? qianwenKeySignIn(p, k) : null;
+    : p.qianwenPlan && !(p.accessKey?.secretSet && k.plan === "token-plan") && ((p.keyList || []).length > 1 || k.qianwen) ? qianwenKeySignIn(p, k) : null;
   // also let the pencil edit the key's note/name beside rotating the key
   // (marovole on X); keep a named row that also opens a tall Advanced fold
   // compact so narrow viewports don't wrap the fold off-screen
@@ -208,7 +208,7 @@ function qianwenKeySignIn(p, k) {
     inner.replaceChildren();
     if (a) {
       const rm = el("button", "text quiet", t("Remove"));
-      rm.onclick = () => accountAction("qianwen/" + encodeURIComponent(p.id) + "/signout", { ref: k.id }, t("{key}'s plan is read with the provider's sign-in", { key: who }));
+      rm.onclick = () => accountAction("qianwen/" + encodeURIComponent(p.id) + "/signout", { ref: k.id }, p.preset === "alibaba-cn" ? t("Use the provider's Qwen sign-in for this key") : t("{key}'s plan is read with the provider's sign-in", { key: who }));
       inner.append(el("span", "state", a.who ? t("Signed in as {user}", { user: a.who }) : t("Signed in")), rm);
       return;
     }
@@ -219,7 +219,7 @@ function qianwenKeySignIn(p, k) {
       return;
     }
     const go = el("button", "link", t("Sign in to the Qwen AI platform ↗"));
-    go.title = t("Sign in as the account this key belongs to: this key's plan usage is read with it");
+    go.title = p.preset === "alibaba-cn" ? t("Balance and quota") : t("Sign in as the account this key belongs to: this key's plan usage is read with it");
     go.onclick = async () => {
       go.disabled = true;
       try {

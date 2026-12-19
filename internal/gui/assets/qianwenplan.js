@@ -5,7 +5,9 @@
 // fold; qianwen_plan.go). app.js imports this when such a provider's
 // editor opens, and quotafix.js when a card's notice starts the sign-in,
 // so it weighs nothing on the core.
-window.qianwenPlanField = (p) => field(t("Token Plan allowances"), renderQianwenPlan(p.qianwenPlan, p.id), t("The plan's usage is told only to a sign-in on the Qwen AI platform. magpie keeps it for this and nothing else."));
+window.qianwenPlanField = (p) => p.preset === "alibaba-cn"
+  ? field(t("Balance and quota"), renderQianwenPlan(p.qianwenPlan, p.id), t("Sign in to Qwen to check the account balance for pay-as-you-go keys and the personal Token Plan allowance. Model requests still use the API key."))
+  : field(t("Token Plan allowances"), renderQianwenPlan(p.qianwenPlan, p.id), t("The plan's usage is told only to a sign-in on the Qwen AI platform. magpie keeps it for this and nothing else."));
 
 // renderQianwenPlan: a sign-in to the Qwen AI platform, approved in the
 // user's browser, per provider id (qianwen_plan.go)

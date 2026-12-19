@@ -1458,7 +1458,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	}
 	// Alibaba Cloud's plan in Beijing given its account's access key is
 	// read with that (alibaba_usage.go): no sign-in to offer
-	if provider.QianwenPlan(p) && !provider.QianwenByAccessKey(p) {
+	if provider.QianwenLogin(p) {
 		out.QianwenPlan = &qianwenPlanJSON{provider.QianwenSignedIn(p.ID), provider.QianwenAccount(p.ID)}
 	}
 	if provider.OpenCodeAccountFor(p) {
@@ -5163,7 +5163,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 	// for a Beijing plan given its account's access key, read with that
 	qianwenOf := func(rw http.ResponseWriter, r *http.Request, ref string) (string, bool) {
 		p, err := provider.Find(r.PathValue("id"))
-		if err != nil || !provider.QianwenPlan(*p) || provider.QianwenByAccessKey(*p) {
+		if err != nil || !provider.QianwenLogin(*p) {
 			http.NotFound(rw, r)
 			return "", false
 		}

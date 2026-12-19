@@ -58,7 +58,7 @@ function serve(lang, st) {
   return async (request) => {
     const url = new URL(request.request().url());
     const json = (data) => request.fulfill({ json: data });
-    const list = () => ({ providers: [volc(st.keys), relay, { ...volc(st.keys), preset: china.id, id: china.id, name: "Alibaba Cloud (China)", host: "dashscope.aliyuncs.com", chat: st.chinaChat || china.chat, responses: "", anthropic: "" }], presets: [preset, china], excluded: [], gateway: { running: true, window: true } });
+    const list = () => ({ providers: [volc(st.keys), relay, { ...volc(st.keys), preset: china.id, id: china.id, qianwenPlan: { signedIn: false }, name: "Alibaba Cloud (China)", host: "dashscope.aliyuncs.com", chat: st.chinaChat || china.chat, responses: "", anthropic: "" }], presets: [preset, china], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname === "/boot.js") return request.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return request.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [{ id: "codex", name: "Codex", path: "/test/config.toml", fields: [] }], profiles: [], settings: { lang, theme: "light" } });
@@ -240,6 +240,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.doesNotMatch(await row.innerText(), /aliyuncs\.com/);
       await row.click();
       const badge = page.locator(".editor .acc button.proto", { hasText: "llm-one" });
+      await page.locator(".editor .stepplan button.link").first().waitFor();
+      assert.equal(await page.locator(".editor .china-account").count(), 0);
       await badge.waitFor();
       assert.equal(await badge.textContent(), "llm-one");
       assert.match(await badge.getAttribute("title"), /llm-one/);

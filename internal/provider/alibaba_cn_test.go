@@ -120,7 +120,7 @@ func TestAlibabaChinaMixedKeys(t *testing.T) {
 	}
 	p.Key = "payg"
 	p.Keys = []KeyAccount{{Key: "plan", Plan: "token-plan"}, {Key: "qwen", Plan: "qwen-token-plan"}}
-	if QianwenPlan(p) {
+	if !QianwenLogin(p) || QianwenPlan(p) {
 		t.Fatal("missed the separate Qwen sign-in")
 	}
 	if err := Save(p); err != nil {

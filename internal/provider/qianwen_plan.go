@@ -248,7 +248,7 @@ func qianwenSessionOf(p Provider) (account, entry string, ok bool) {
 // qianwenKeyInfo is the key's own sign-in to the platform for its row;
 // nil with none, or on a provider not on the plan.
 func (p Provider) qianwenKeyInfo(key string) *KeySignInInfo {
-	if key == "" || !QianwenPlan(p) {
+	if key == "" || p.Preset != "alibaba-cn" && !QianwenPlan(p) {
 		return nil
 	}
 	s, ok := qianwenSignIn(qianwenKeyEntry(p.ID, keyID(key)))
@@ -286,7 +286,7 @@ func dropQianwen(entries ...string) error {
 		qianwenForgetToken(e)
 	}
 	forgetPlanQuotas()
-	forgetKeyAllowances()
+	ForgetBalances()
 	return err
 }
 
@@ -566,6 +566,7 @@ func qianwenWait(ctx context.Context, id, clientID, token, verifier string, ever
 			qianwenMu.Unlock()
 			qianwenForgetToken(id)
 			forgetPlanQuotas()
+			ForgetBalances()
 			return err
 		case "expired_token":
 			return errors.New("the sign-in page ran out before it was approved: sign in again")
@@ -810,25 +811,42 @@ type qianwenAccount struct {
 // to sign in. Keys of one account are one card, read once. A provider
 // whose keys all go by its own sign-in has the one unnamed card it always
 // had.
-func qianwenAccounts(p Provider) []qianwenAccount {
+func qianwenAccounts(p Provider, balance bool) []qianwenAccount {
+	if p.Preset != "alibaba-cn" && (balance || !QianwenPlan(p) || QianwenByAccessKey(p)) {
+		return nil
+	}
 	keys := p.KeysOn()
 	if len(keys) == 0 {
+		if balance || !QianwenPlan(p) || QianwenByAccessKey(p) {
+			return nil
+		}
 		a, _, ok := qianwenSessionOf(p)
 		return []qianwenAccount{{p: p, account: a, signed: ok}}
 	}
 	var out []qianwenAccount
 	seen := map[string]bool{}
+	// A single plan and a single balance are combined in the UI when
+	// unnamed. Keep the key names if they belong to different accounts.
+	first, several := "", false
 	for _, k := range keys {
-		q := p
+		q := p.atKeyPlan(k.Plan)
+		payg := q.qianwenPAYG()
+		if !payg && (!QianwenPlan(q) || QianwenByAccessKey(q)) {
+			continue
+		}
 		q.setFirst(k)
 		a, _, ok := qianwenSessionOf(q)
-		if seen[a] {
+		if first == "" {
+			first = a
+		}
+		several = several || first != a
+		if payg != balance || seen[a] || balance && !ok {
 			continue
 		}
 		seen[a] = true
 		out = append(out, qianwenAccount{q, a, ok, KeyShown(k.Name, k.Key)})
 	}
-	if len(out) == 1 {
+	if len(out) == 1 && !several {
 		out[0].name = ""
 	}
 	return out
@@ -849,14 +867,14 @@ func qianwenCardTag(entry string) string { return keyTag("qianwen", entry) }
 // the access key (its card is the account's, as aliPlanQuotas has it).
 func qianwenPlanQuotas(ctx context.Context) []SubscriptionQuota {
 	all := All()
-	keyed := slices.ContainsFunc(all, func(p Provider) bool { return !p.Hidden && !p.Off && QianwenByAccessKey(p) })
+	keyed := slices.ContainsFunc(planViews(all), func(p Provider) bool { return !p.Hidden && !p.Off && QianwenByAccessKey(p) })
 	var jobs []qianwenAccount
 	for _, p := range all {
-		if p.Hidden || p.Off || !QianwenPlan(p) || QianwenByAccessKey(p) {
+		if p.Hidden || p.Off {
 			continue
 		}
-		for _, a := range qianwenAccounts(p) {
-			if !a.signed && keyed && qianwenOnBailian(p) {
+		for _, a := range qianwenAccounts(p, false) {
+			if !a.signed && keyed && qianwenOnBailian(a.p) {
 				continue
 			}
 			if wantsCard(ctx, p.ID, a.name) {

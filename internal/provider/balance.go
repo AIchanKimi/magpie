@@ -1980,10 +1980,11 @@ func balanceReadSeen(ctx context.Context, p Provider, seen *balanceSeen) (amount
 // balanceSeen is what balanceReadMain asked and was told, for the quota
 // groups read beside it: the provider as asked, its query, and the reply.
 type balanceSeen struct {
-	p    Provider
-	src  balanceSource
-	body []byte
-	set  bool
+	balanceTag string // an account balance follows its sign-in, not the inference key
+	p          Provider
+	src        balanceSource
+	body       []byte
+	set        bool
 	// plan is a sub2api key's subscription plan, when its reply told
 	// one (readSub2APIPlan), for its card's plan and end
 	plan *sub2APIPlan
@@ -1993,6 +1994,13 @@ type balanceSeen struct {
 // (when not nil) what it asked and the reply.
 func balanceReadMain(ctx context.Context, p Provider, seen *balanceSeen) (amount string, parts, split []BalancePart, ws []QuotaWindow, wide, ok bool, err error) {
 	ctx = p.Via(ctx)
+	if s, signed := p.qianwenBillingSession(); signed {
+		if seen != nil {
+			seen.balanceTag = s.balanceTag()
+		}
+		amount, err = qianwenBalance(ctx, s)
+		return amount, nil, nil, nil, true, true, err
+	}
 	p = keyQueryOf(p)
 	// the editor's check asks with the form's headers as they are, a user
 	// id typed as a header's name among them (userIDHeader)
@@ -2355,6 +2363,20 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 		if p.Hidden || p.Off || p.Account != nil || p.Key == "" {
 			continue
 		}
+		if p.Preset == "alibaba-cn" && p.BalanceURL == "" {
+			accounts := qianwenAccounts(p, true)
+			if len(accounts) > 0 {
+				for _, a := range accounts {
+					jobs = append(jobs, job{p: a.p, user: strings.TrimSpace(a.name + " PAYG")})
+				}
+				for _, k := range ownBalanceKeys(p) {
+					if _, _, signed := qianwenSessionOf(k.p); !signed {
+						jobs = append(jobs, job{p: k.p, user: k.user, own: true})
+					}
+				}
+				continue
+			}
+		}
 		src, ok := balanceSourceOf(p)
 		zen := !ok && openCodeZen(p)
 		if !ok && !clineKeyCard(p) && !zen && !probesBalance(p) && !hasQuotaGroups(p) {
@@ -2508,7 +2530,11 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 				}
 			}
 			// the vendor failing a while shows the balance last read
-			out[i] = keepReading(ctx, q, keyTag("balance", j.p.Key))
+			tag := seen.balanceTag
+			if tag == "" {
+				tag = keyTag("balance", j.p.Key)
+			}
+			out[i] = keepReading(ctx, q, tag)
 		}()
 	}
 	wg.Wait()

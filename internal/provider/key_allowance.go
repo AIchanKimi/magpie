@@ -359,6 +359,9 @@ func keyPlanOf(saved, p Provider) string {
 // keyCardTag is what p's key's card is kept on disk by (keepLast): its
 // plan's card, or its balance's.
 func keyCardTag(p Provider) string {
+	if s, signed := p.qianwenBillingSession(); signed {
+		return s.balanceTag()
+	}
 	if _, ok := planQuotaSourceOf(p); !ok && !sub2APIKeyLimits(p) {
 		// an account's plan is its own card, never a key's
 		// (withKeyReadings): Volcengine's the access key's plan's
