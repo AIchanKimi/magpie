@@ -6436,7 +6436,7 @@ function renderProviders(quiet) {
     const row = el("div", "row provider" + (open ? " selected" : "") + (p.off ? " off" : ""));
     row.dataset.id = p.id;
     const who = el("div", "who");
-    const name = el("div", "name", p.name);
+    const name = el("div", "name", providerTitle(p));
     if (p.keyList?.length === 1) appendGroupRate(name, p, p.keyList[0]);
     if (p.sponsored) name.append(el("span", "badge", t("sponsored")));
     // off for a while: when it is on again by itself (offfor.js)
@@ -6466,7 +6466,7 @@ function renderProviders(quiet) {
     // accounts list says of each, not a green "signed in"
     const inUse = (p.account?.logins || []).filter((l) => l.on || l.active);
     const lapsed = inUse.length > 0 && inUse.every((l) => l.lapsed);
-    const sub = el("div", "sub", (p.account ? t(lapsed ? "{user} is signed out" : "signed in as {user}", { user: shownText(p, p.account.user) }) : p.host) + " · " + models), ru = p.remoteUpdate;
+    const sub = el("div", "sub", p.preset === "alibaba-cn" ? models : (p.account ? t(lapsed ? "{user} is signed out" : "signed in as {user}", { user: shownText(p, p.account.user) }) : p.host) + " · " + models), ru = p.remoteUpdate;
     if (ru) sub.append(" · ", Object.assign(el("span", "rup", t(ru.say, ru)), { title: t(ru.tip, ru) }));
     // an account its vendor disabled, named on the row (restLineOf)
     for (const [user, rs] of Object.entries(p.accountRests || {})) {
@@ -6611,10 +6611,18 @@ $("#pvSelect").onclick = async () => await leaveDraft() && import("./pvpick.js")
 // Providers' search (#1614): the rows saying every word, on and off, by their
 // text, ids, addresses, users and keys; a word they don't say is a model's
 // they serve, named under the row (frankdeng, Neo).
+// Translate only the preset default, including the earlier China label.
+// A name the user entered stays theirs in every language.
+function providerTitle(p) {
+  return (p.preset || p.id) === "alibaba-cn" && ["Bailian · Qwen", "Alibaba Cloud (China)", "Alibaba CN"].includes(p.name)
+    ? t("Bailian") + " · " + t("Qwen") : p.name;
+}
+const bailianNames = (id) => id === "alibaba-cn" ? "alibaba cloud dashscope bailian qwen " + I18N.zh.Bailian + I18N.zh.Qwen : "";
+
 let pvQuery = "";
 function providerText(p, row) {
   const a = p.account;
-  return [row.textContent, p.id, p.name, p.preset, p.host, p.chat, p.responses, p.anthropic, p.gemini,
+  return [row.textContent, p.id, p.name, p.preset, bailianNames(p.preset), p.host, p.chat, p.responses, p.anthropic, p.gemini,
     a?.user, a?.agentName, a?.plan, ...(a?.logins || []).flatMap((l) => [l.user, l.plan]),
     ...Object.values(p.accountNames || {}), ...Object.values(p.accountUsers || {}), ...(p.keyList || []).map((k) => k.name),
   ].filter(Boolean).join(" ").toLowerCase();
@@ -7376,7 +7384,7 @@ function renderAdd() {
     tiles.replaceChildren();
     const f = presetQuery.trim().toLowerCase();
     // the note is found in the words it is shown in, too (远程 for Remote magpie)
-    const hit = (pr) => !f || pr.name.toLowerCase().includes(f) || pr.id.includes(f) || hostOf(pr.chat || pr.responses || pr.anthropic).includes(f) || (pr.note || "").toLowerCase().includes(f) || (pr.note ? t(pr.note).toLowerCase().includes(f) : false);
+    const hit = (pr) => !f || bailianNames(pr.id).includes(f) || pr.name.toLowerCase().includes(f) || pr.id.includes(f) || hostOf(pr.chat || pr.responses || pr.anthropic).includes(f) || (pr.note || "").toLowerCase().includes(f) || (pr.note ? t(pr.note).toLowerCase().includes(f) : false);
     // a section: its name, what it is in a word, and its rows, three to a line
     const section = (title, hint) => {
       const k = el("div", "kind");
@@ -7469,7 +7477,8 @@ function renderAdd() {
     // this machine's (Avalon on Discord didn't find it among the relays)
     for (const [kind, title, hint] of [["vendor", "Vendors", "the makers' own APIs"], ["relay", "Relays", "one key, many vendors"], ["local", "On this machine", ""], ["remote", "Another computer's magpie", "shared on its network"]]) {
       // a vendor's China endpoint is a preset of its own: one row with the global one
-      const rows = providers.presets.filter((p) => p.kind === kind && !globalOf(p))
+      // Existing Bailian classifiers still need their preset in drawEditor.
+      const rows = providers.presets.filter((p) => p.kind === kind && p.id !== "bailian-decision" && !globalOf(p))
         .map((p) => [p, chinaOf(p)]).filter(([p, cn]) => hit(p) || (cn && hit(cn)));
       if (!rows.length) continue;
       any = true;
@@ -7623,7 +7632,7 @@ function subTile(x) {
 }
 
 function tile(pr) {
-  const b = pickRow(pr.icon || "generic", pr.short || pr.name, editing?.preset === pr.id ? " on" : "");
+  const b = pickRow(pr.icon || "generic", pr.short || providerTitle(pr), editing?.preset === pr.id ? " on" : "");
   if (pr.sponsored) b.querySelector(".nm").append(el("span", "badge", t("sponsored")));
   b.title = (pr.short ? pr.name + " · " : "") + (pr.note ? t(pr.note) : hostOf(pr.chat || pr.responses || pr.anthropic));
   if (pr.added) {
@@ -8390,7 +8399,7 @@ function asTyped() {
   Object.assign(body, movedURLs(draft));
   // a System One base is asked at POST …/systemone, not on the three APIs
   // and one given beside a conversation URL, under More endpoints
-  if (draft.api === "decide" || !draft.preset && (draft.decide || "").trim()) body.decide = (draft.decide || "").trim();
+  if (draft.api === "decide" || draft.preset === "alibaba-cn" || !draft.preset && (draft.decide || "").trim()) body.decide = (draft.decide || "").trim();
   // a Vertex AI provider is asked at the project typed, with the
   // credentials typed, as a pasted key is
   if (draft.vertex) body.vertex = vertexOfDraft();
@@ -9728,7 +9737,8 @@ function renderEditor(p, presetID) {
 }
 function drawEditor(p, presetID) {
   const pr = presetID ? providers.presets.find((x) => x.id === presetID) : p?.preset ? providers.presets.find((x) => x.id === p.preset) : null;
-  const isNew = !p, custom = !pr && !p?.account, decides = !!(p?.decide || pr?.decide);
+  const china = pr?.id === "alibaba-cn";
+  const isNew = !p, custom = !pr && !p?.account, decides = china || !!(p?.decide || pr?.decide);
   // "Set it aside when out of quota or rate limited", its row in
   // limitrest.js: a provider of the user's and a plugin's, a moved
   // built-in's among them (provider.TakesLimitRestOff)
@@ -9763,7 +9773,7 @@ function drawEditor(p, presetID) {
       h.append(b);
     }
     const copyOf = draft.copyOf && provById(draft.copyOf);
-    h.append(icon(p?.icon || (copyOf && draft.icon) || pr?.icon || "generic"), el("b", "", p ? p.name : copyOf ? t("Copy of {name}", { name: copyOf.name }) : pr ? pr.name : t("Custom provider")));
+    h.append(icon(p?.icon || (copyOf && draft.icon) || pr?.icon || "generic"), el("b", "", p ? providerTitle(p) : copyOf ? t("Copy of {name}", { name: copyOf.name }) : pr ? providerTitle(pr) : t("Custom provider")));
     if (pr?.kind === "partner") { if (partnerNote(pr)) h.append(el("span", "note", partnerNote(pr))); } else if (pr?.note) h.append(el("span", "note", t(pr.note)));
     h.append(el("span", "grow"));
     // a region's own page (Tencent Cloud's), following the region picked
@@ -9839,7 +9849,7 @@ function drawEditor(p, presetID) {
   }
   // an added preset's name is the user's (yapechan on Discord); empty, the preset's
   if (p && pr && !p.account) {
-    name = input(draft.name === pr.name ? "" : draft.name, pr.name);
+    name = input(draft.name === pr.name || draft.name === p.name && providerTitle(p) !== p.name ? "" : draft.name, providerTitle(pr));
     name.className = "provider-name";
     name.oninput = () => { draft.name = name.value.trim() || pr.name; };
     ed.append(...field(t("Name"), name));
@@ -10242,6 +10252,8 @@ function drawEditor(p, presetID) {
     ];
   };
   if (addressField) ed.append(...addressField);
+  const chinaForm = china && !p?.keyList?.length ? el("div", "china-fields") : null;
+  if (chinaForm) ed.append(chinaForm);
   if (p?.keyList?.length) ed.append(...field(t("Accounts"), renderKeyAccounts(p), p.routing ? t("Tick every key to use; Routing says how requests spread over them.") : t("Tick every key to use. Requests go to the first; when it runs out of quota or hits a rate limit, the next ticked key takes over.")));
   if (p?.keyList?.filter((k) => k.on).length > 1) advIn.append(...routingAdvanced(p));
   // a project's fields stay with two keys or more: they aren't a key's
@@ -10526,7 +10538,8 @@ function drawEditor(p, presetID) {
     const at = pr?.accessKeyRegions;
     if (at?.length) {
       accessAt = (r) => {
-        const on = !r || at.includes(r.id) || !regionAt(pr, draft);
+        const on = china && p?.keyList?.length ? p.keyList.some((k) => k.on && at.includes(k.plan || r?.id))
+          : !r || at.includes(r.id) || !china && !regionAt(pr, draft);
         for (const x of rows) x.hidden = !on;
       };
       accessShown = () => !rows[0].hidden;
@@ -10535,7 +10548,16 @@ function drawEditor(p, presetID) {
 
   // regional endpoints or plans: one selector the base URLs follow
   let refreshEndpoints = () => {}, onRegion = () => {};
-  if (pr?.regions?.length) {
+  if (china) {
+    const r = chinaRegion(pr, draft);
+    accessAt(r);
+    if (chinaForm) import("./alibabacn.js").then(({ firstChinaKey }) => {
+      if (chinaForm.isConnected) firstChinaKey(chinaForm, pr, draft, r, (next, plan) => {
+        saveBtn.disabled = !plan;
+        accessAt(next);
+      });
+    }, statusErr);
+  } else if (pr?.regions?.length) {
     // Bedrock's ten regions don't fit the width: they scroll
     const seg = el("div", "segs regions");
     const cur = regionAt(pr, draft) || pr.regions.find((r) => r.decide && (r.id === draft.region || (!draft.region && workspaceOf(r.decide, draft.decide ?? p?.decide ?? pr.decide) !== null))) || pr.regions[0];
@@ -10605,7 +10627,7 @@ function drawEditor(p, presetID) {
   }
 
   // Jev's endpoint may be its gateway's own (Cloudflare's …/ai/run)
-  if (decides && !custom && (p?.preset || pr?.id) !== "remote-magpie") {
+  if (!china && decides && !custom && (p?.preset || pr?.id) !== "remote-magpie") {
     if (draft.decide === undefined) draft.decide = p?.decide || pr?.decide || "";
     const du = input((address && movedURLs(draft)?.decide) || draft.decide, pr?.decide || "https://…", "url");
     du.classList.add("decide-url");
@@ -10639,7 +10661,7 @@ function drawEditor(p, presetID) {
     ed.append(...field(t(jev ? "Jev endpoint" : "System One endpoint"), du, tmpl().includes(WORKSPACE) ? t("The address the decision model is asked at, POST …/systemone under it; the workspace ID above fills it in") : jev ? t("The address Jev is asked at; paste the one from your gateway's docs, e.g. Cloudflare's …/accounts/<account id>/ai/run") : t("The address its decision models are asked at, POST …/systemone under it")));
   }
 
-  if (!custom && !(decides && !p)) {
+  if (!custom && !china && !(decides && !p)) {
     const ebox = el("div");
     const row = field(t("Endpoints"), ebox, "");
     refreshEndpoints = () => {
@@ -10743,8 +10765,10 @@ function drawEditor(p, presetID) {
   bar.append(el("span", "grow"));
   const cancel = el("button", "text ed-cancel", t("Cancel"));
   cancel.onclick = cancelEdit;
-  const saveBtn = el("button", "text primary", t(isNew ? "Add" : "Save"));
+  const saveBtn = el("button", "text primary", chinaForm && !copied ? t("Verify and save") : t(isNew ? "Add" : "Save"));
+  if (chinaForm && isNew && draft.chat === undefined && !draft.decide) saveBtn.disabled = true;
   const save = () => {
+    if (chinaForm && (saveBtn.disabled || !chinaForm.childElementCount)) return;
     if (p && pickingNone()) return editorError(t("Pick a model first."), "warn");
     // a typed icon address first; one that fails stays (hoobnn)
     const waiting = custom && ed.iconFlush?.();
@@ -10843,7 +10867,7 @@ function drawEditor(p, presetID) {
       if (!org !== !project) { ed.querySelector(org ? ".team-project" : ".team-org")?.focus(NO_SCROLL); return editorError(t("Team plan: give both the organization ID and the project ID"), "warn"); }
       body.zhipuTeam = org ? { org, project } : {};
     }
-    if (access) {
+    if (access && (!china || accessShown())) {
       // the Secret is sent only when a new one is typed: blank keeps the
       // saved one, unless it was removed
       body.accessKeyID = draft.accessKeyID || "";
@@ -14991,6 +15015,7 @@ function keyWeight(p, k, w, total, path = "keys/weight", body = { id: p.id, ref:
 // a subscription has. addingKey holds the half-typed new one.
 let addingKey = null;
 function renderKeyAccounts(p) {
+  const china = p.preset === "alibaba-cn" && !decideOnly(p) && providers.presets.find((pr) => pr.id === p.preset);
   const list = el("div", "accts keys");
   list.dataset.provider = p.id;
   list.classList.toggle("weighted", (draft?.routing ?? (p.routing || "")) === "weight");
@@ -15058,14 +15083,15 @@ function renderKeyAccounts(p) {
       row.classList.add("resting");
     }
     if (k.on && several) row.append(keyWeight(p, k, weightOf(k), weights));
-    const proto = protoPicker(p, k.protocol, (v) => accountAction("keys/protocol", { id: p.id, ref: k.id, protocol: v }));
+    const region = china && chinaRegion(china, p, k.plan);
+    const proto = protoPicker(region || p, k.protocol, (v) => accountAction("keys/protocol", { id: p.id, ref: k.id, protocol: v }));
     if (proto) row.append(proto);
-    const plan = planPicker(p, k, several);
+    const plan = china ? chinaBadge(china, p, k, region) : planPicker(p, k, several);
     if (plan) row.append(plan);
     // set to a protocol the provider has no URL for (#1702): the gateway
     // can't send it there, so the row says so rather than the request
     // quietly going out on another URL
-    const lacks = keyLacksURL(p, k);
+    const lacks = keyLacksURL(region || p, k);
     if (lacks) {
       const n = el("span", "key-nourl", t("No {api} URL", { api: lacks }));
       n.title = t("This key is set to {api} only, but {name} has no {api} URL, so no request reaches {api} with it. Fill in the {api} URL, or set the key to Any protocol.", { api: lacks, name: p.name });
@@ -15107,103 +15133,13 @@ function renderKeyAccounts(p) {
     list.append(row);
   }
   list.append(...folds.after);
-  if (addingKey?.id === p.id && addingKey.bulk) {
-    // many keys at once (361 on Discord): pasted one a line, or separated
-    // by commas or spaces; those the provider has are passed over
-    const box = el("div", "acc adding bulk");
-    const keys = el("textarea", "bulk-keys");
-    keys.value = addingKey.key || "";
-    keys.rows = 5;
-    keys.spellcheck = false;
-    keys.placeholder = t("Paste the keys, one a line or separated by commas");
-    const count = el("span", "hint bulk-count");
-    const add = el("button", "text primary", t("Add"));
-    const counted = () => {
-      const n = splitKeys(keys.value).length;
-      count.textContent = n ? t(n === 1 ? "1 key" : "{n} keys", { n }) : "";
-      add.disabled = !n;
-    };
-    keys.oninput = () => { addingKey.key = keys.value; counted(); };
-    counted();
-    const go = async () => {
-      if (!splitKeys(keys.value).length || add.classList.contains("busy")) return;
-      saving(add, t("Adding…"));
-      try {
-        providers = await api("keys/import", { id: p.id, key: keys.value, protocol: addingKey.protocol || "" });
-      } catch (e) {
-        doneSaving(add);
-        if (!editorError(e.message, "err")) statusErr(e);
-        return;
-      }
-      const { added = 0, had = 0 } = providers;
-      addingKey = null;
-      renderProviders();
-      state = await api("state").catch(() => state);
-      renderAgents();
-      saidMoved(had ? t("{n} keys added, {m} already there", { n: added, m: had }) : t("{n} keys added — each takes over when the ones before it run out", { n: added }));
-    };
-    add.onclick = go;
-    keys.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go(); else if (e.key === "Escape") { addingKey = null; renderProviders(); } };
-    const one = el("button", "link", t("Add one key"));
-    one.onclick = () => { addingKey = { id: p.id, name: "", key: "", protocol: addingKey.protocol }; renderProviders(); };
-    const x = el("button", "text", t("Cancel"));
-    x.onclick = () => { addingKey = null; renderProviders(); };
-    const proto = protoPicker(p, addingKey.protocol || "", (v) => { addingKey.protocol = v; });
-    const bar = el("div", "kb");
-    bar.append(one);
-    if (proto) bar.append(proto);
-    bar.append(count, el("span", "grow"), x, add);
-    box.append(keys, bar);
-    list.append(box);
-    queueMicrotask(() => keys.focus(NO_SCROLL));
-  } else if (addingKey?.id === p.id) {
-    const box = el("div", "acc adding");
-    // the key is what's needed; a name is only for telling keys apart
-    const name = input(addingKey.name, t("Name (optional), e.g. Team"));
-    name.oninput = () => { addingKey.name = name.value; };
-    // a provider asked with a key of its own when the user has none (Zen's
-    // public, #1795) adds that one when nothing is pasted, and says so
-    const key = input(addingKey.key, p.anonKey ? t("paste an API key, or leave empty for {key}: free models only", { key: p.anonKey }) : t("paste an API key"), "password");
-    if (p.anonKey) key.title = key.placeholder;
-    key.oninput = () => { addingKey.key = key.value; };
-    // several keys pasted into the one field: the box takes them all
-    key.onpaste = (e) => {
-      const text = e.clipboardData?.getData("text") || "";
-      if (splitKeys(text).length < 2) return;
-      e.preventDefault();
-      addingKey = { id: p.id, name: "", key: text, protocol: addingKey.protocol, bulk: true };
-      renderProviders();
-    };
-    const add = el("button", "text primary", t("Add"));
-    // checking a key with its provider can take seconds: the button says
-    // so with a spinner, not only a fade
-    const go = async () => {
-      if (add.classList.contains("busy")) return;
-      saving(add, t("Adding…"));
-      const id = await keyFingerprint(key.value.trim() || p.anonKey || "");
-      if (await accountAction("keys/add", { id: p.id, name: name.value, key: key.value, protocol: addingKey.protocol || "" }, t("Key added — it takes over when the ones before it run out"))) {
-        addingKey = null; justAdded = id; renderProviders(); setTimeout(() => { justAdded = ""; }, 2000);
-      } else doneSaving(add);
-    };
-    add.onclick = go;
-    for (const i of [name, key]) i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") go(); else if (e.key === "Escape") { addingKey = null; renderProviders(); } };
-    const x = el("button", "text", t("Cancel"));
-    x.onclick = () => { addingKey = null; renderProviders(); };
-    const fields = el("div", "kf"), keyWrap = el("div", "kw");
-    keyWrap.append(key, keyEye(key));
-    fields.append(name, keyWrap);
-    const proto = protoPicker(p, addingKey.protocol || "", (v) => { addingKey.protocol = v; });
-    const bar = el("div", "kb");
-    if (p.keysUrl) { const g = el("button", "link", t("Get a key ↗")); g.onclick = () => api("open", { url: p.keysUrl }); bar.append(g); }
-    const many = el("button", "link", t("Paste several"));
-    many.title = t("Add many keys at once, one a line or separated by commas");
-    many.onclick = () => { addingKey = { id: p.id, name: "", key: "", protocol: addingKey.protocol, bulk: true }; renderProviders(); };
-    bar.append(many);
-    if (proto) bar.append(proto);
-    bar.append(el("span", "grow"), x, add);
-    box.append(fields, bar);
-    list.append(box);
-    queueMicrotask(() => key.focus());
+  const adding = addingKey?.id === p.id && addingKey;
+  if (adding) {
+    const at = document.createComment("");
+    list.append(at);
+    import("./addkey.js").then(({ addKeyBox }) => {
+      if (at.isConnected && addingKey === adding) addKeyBox(at, p, adding, china);
+    }, statusErr);
   } else {
     list.append(addRow(t("Add another key"), () => { addingKey = { id: p.id, name: "", key: "" }; renderProviders(); }));
     // every key at once, one a line, for another magpie's Paste several
@@ -15356,9 +15292,36 @@ function protoPicker(p, value, onChange) {
   return pickPill(PROTO_OPTS.filter((o) => !o.v || have.includes(o.v) || o.v === value), value, "", "Some relays give out a key per protocol. Set it here and the gateway sends each request to the key that fits: Claude models to the Anthropic key, GPT models to the OpenAI one.", undefined, onChange);
 }
 
+// The editor tests each API separately. On saved rows, show shared
+// addresses once (Responses and System One can share the Chat base).
+function chinaRegion(pr, p, plan) {
+  if (plan) return pr.regions.find((r) => r.id === plan.split("@")[0]);
+  const chat = p.chat ?? pr.chat;
+  // A fixed service name (notably token-plan) also fits the Beijing
+  // workspace template. Never infer an ID from a service subdomain.
+  return pr.regions.find((r) => r.chat && !r.chat.includes(WORKSPACE) && workspaceOf(r.chat, chat) !== null)
+    || pr.regions.find((r) => {
+      if (!r.chat) return r.decide && r.decide === p.decide;
+      const id = workspaceOf(r.chat, chat);
+      return id !== null && !/^(trial|token-plan)$/i.test(id);
+    });
+}
+function chinaBadge(pr, p, k, region) {
+  if (!region) return null;
+  const ws = k.plan ? k.plan.split("@")[1] : workspaceOf(region.chat, p.chat);
+  const b = el("button", "proto set china-plan");
+  const name = t(region.name), token = ["token-plan", "qwen-token-plan"].includes(region.id);
+  b.title = ws ? name + " · " + ws : name;
+  b.setAttribute("aria-label", b.title);
+  b.append(el("span", "", ws || (token ? "Plan" : name)), svg(CHEV, 11, 1.6));
+  b.onclick = () => import("./alibabacn.js").then(({ editChinaKey }) =>
+    editChinaKey(b, p, k, pr, k.plan || region.id + (ws ? "@" + ws : "")), statusErr);
+  return b;
+}
 // planPicker is the key row's plan badge, for a vendor whose plans take
 // keys of their own (keyPlans): each key goes to its plan's endpoints.
 function planPicker(p, k, several) {
+  if (p.preset === "alibaba-cn") return null;
   const pr = providers.presets.find((x) => x.id === p.preset), rs = pr?.keyPlans && pr.regions;
   if (!(rs?.length > 1) || (!several && !k.plan)) return null;
   const own = (regionAt(pr, p) || rs[0]).id;

@@ -38,15 +38,35 @@ const relay = {
   keyList: [{ id: "rrrrrrrrr1", name: "r1", masked: "sk-…r1", on: true, active: true, plan: "api" }, { id: "rrrrrrrrr2", name: "r2", masked: "sk-…r2", on: true }],
 };
 
+const china = {
+  id: "alibaba-cn", name: "Bailian · Qwen", icon: "bailian-color", kind: "vendor", keyPlans: true,
+  chat: "https://dashscope.aliyuncs.com/compatible-mode/v1", regions: [
+    { id: "dashscope", name: "Pay as you go · Beijing", chat: "https://dashscope.aliyuncs.com/compatible-mode/v1" },
+    { id: "cn-beijing", name: "Workspace · Beijing", chat: "https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1" },
+    { id: "token-plan", name: "Token Plan · Beijing", chat: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", responses: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", anthropic: "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic", decide: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1" },
+    { id: "dashscope-hk", name: "Pay as you go · Hong Kong", chat: "https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1" },
+    { id: "cn-hongkong", name: "Workspace · Hong Kong", chat: "https://{WorkspaceId}.cn-hongkong.maas.aliyuncs.com/compatible-mode/v1" },
+    { id: "dashscope-sg", name: "Pay as you go · Singapore", chat: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" },
+    { id: "dashscope-us", name: "Pay as you go · Virginia", chat: "https://dashscope-us.aliyuncs.com/compatible-mode/v1" },
+    ...["ap-southeast-1", "us-east-1", "eu-central-1", "ap-northeast-1"].map((id) => ({ id, chat: "https://{WorkspaceId}." + id + ".maas.aliyuncs.com/compatible-mode/v1" })),
+    { id: "qwen-maas", name: "Pay as you go · Qwen", chat: "https://maas.qianwenaiapi.com/compatible-mode/v1", anthropic: "https://maas.qianwenaiapi.com/apps/anthropic" },
+    { id: "qwen-token-plan", name: "Qwen Token Plan", chat: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", responses: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", anthropic: "https://token-plan.maas.qianwenaiapi.com/apps/anthropic", decide: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1" },
+  ],
+};
+
 function serve(lang, st) {
   return async (request) => {
     const url = new URL(request.request().url());
     const json = (data) => request.fulfill({ json: data });
-    const list = () => ({ providers: [volc(st.keys), relay], presets: [preset], excluded: [], gateway: { running: true, window: true } });
+    const list = () => ({ providers: [volc(st.keys), relay, { ...volc(st.keys), preset: china.id, id: china.id, name: "Alibaba Cloud (China)", host: "dashscope.aliyuncs.com", chat: st.chinaChat || china.chat, responses: "", anthropic: "" }], presets: [preset, china], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname === "/boot.js") return request.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return request.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [{ id: "codex", name: "Codex", path: "/test/config.toml", fields: [] }], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/providers") return json(list());
+    if (["/api/keys/add", "/api/keys/import"].includes(url.pathname)) {
+      st.posts.push({ path: url.pathname, ...request.request().postDataJSON() });
+      return json({ ...list(), added: 2 });
+    }
     if (url.pathname === "/api/keys/plan") {
       const body = request.request().postDataJSON();
       st.posts.push(body);
@@ -138,6 +158,167 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+  for (const bulk of [false, true]) {
+    test(`${engine}: choose Alibaba plan before ${bulk ? "importing" : "adding"} keys`, async (t) => {
+      const { page, errors, st, say } = await open(t, engine, "zh", 420, three().slice(0, 1));
+      const provider = page.locator('.row.provider[data-id="alibaba-cn"]').first();
+      await provider.waitFor();
+      assert.match(await provider.textContent(), /百炼 · 千问/);
+      await provider.click();
+      await page.getByRole("button", { name: await say("Add another key") }).click();
+      const box = page.locator(".acc.adding"), key = box.locator("input[type=password]");
+      const add = box.locator(".kb button.primary");
+      await key.fill("fixture");
+      await key.press("Enter");
+      assert.equal(await add.isDisabled(), true);
+      assert.equal(await page.locator(".segs.regions").count(), 0);
+      const urls = box.locator(".china-bases code");
+      assert.equal(await box.locator("[data-seg=trial], [data-seg=qwen]").count(), 0);
+      await box.locator("[data-seg=payg]").click();
+      assert.equal(await urls.first().textContent(), china.chat);
+      await box.locator(".workspace-id").fill("bad.example");
+      assert.equal(await urls.count(), 0);
+      assert.ok(await add.isDisabled());
+      await box.locator(".workspace-id").fill("llm-example");
+      assert.ok(await add.isEnabled());
+      assert.equal(await urls.first().textContent(), "https://llm-example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1");
+      await box.locator("[data-seg=hk]").click();
+      assert.equal(await urls.first().textContent(), "https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1");
+      for (const [code, region, shared] of [["sg", "ap-southeast-1", "dashscope-intl"], ["us", "us-east-1", "dashscope-us"], ["de", "eu-central-1"], ["jp", "ap-northeast-1"]]) {
+        await box.locator("[data-seg=" + code + "]").click();
+        const ws = box.locator(".workspace-id");
+        assert.equal(await ws.inputValue(), "");
+        assert.equal(await add.isDisabled(), !shared);
+        if (shared) assert.equal(await urls.first().textContent(), "https://" + shared + ".aliyuncs.com/compatible-mode/v1");
+        else assert.equal(await urls.count(), 0);
+        await ws.fill("llm-test");
+        assert.ok(await add.isEnabled());
+        assert.equal(await urls.first().textContent(), "https://llm-test." + region + ".maas.aliyuncs.com/compatible-mode/v1");
+      }
+      await box.locator("[data-seg=qwen-maas]").click();
+      assert.equal(await box.locator(".workspace-id").count(), 0);
+      assert.deepEqual(await urls.allTextContents(), ["https://maas.qianwenaiapi.com/compatible-mode/v1", "https://maas.qianwenaiapi.com/apps/anthropic"]);
+      assert.ok(await add.isEnabled());
+      assert.equal(await box.locator("[data-seg=coding]").count(), 0);
+      assert.equal(await box.locator("[data-seg=regional]").textContent(), "百炼");
+      assert.equal(await box.locator("[data-seg=qwen-maas]").textContent(), "千问");
+      await box.locator("[data-seg=token-plan]").click();
+      assert.equal(await urls.first().textContent(), "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1");
+      assert.deepEqual(await box.locator(".china-bases .pl").allTextContents(), ["OpenAI", "Responses", "Anthropic", "System One"]);
+      assert.equal(await box.locator("[data-seg=bailian]").textContent(), "百炼");
+      assert.equal(await box.locator("[data-seg=qwen-token-plan]").textContent(), "千问");
+      await box.locator("[data-seg=qwen-token-plan]").click();
+      const q = china.regions.at(-1);
+      assert.deepEqual(await urls.allTextContents(), [q.chat, q.responses, q.anthropic, q.decide]);
+      if (!bulk) await box.locator("[data-seg=bailian]").click();
+      assert.equal(await box.locator(".workspace-id").count(), 0);
+      assert.equal(await key.inputValue(), "fixture");
+      if (bulk) {
+        await box.getByRole("button", { name: await say("Paste several") }).click();
+        await box.locator("textarea").fill("one,two");
+      }
+      await box.locator("[data-seg=token-plan].on").waitFor();
+      assert.equal(await sideways(page), false);
+      assert.deepEqual(st.posts, []);
+      await add.click();
+      await box.waitFor({ state: "detached" });
+      assert.equal(st.posts.length, 1);
+      assert.equal(st.posts[0].path, bulk ? "/api/keys/import" : "/api/keys/add");
+      assert.equal(st.posts[0].key, bulk ? "one,two" : "fixture");
+      assert.equal(st.posts[0].plan, bulk ? "qwen-token-plan" : "token-plan");
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
+    test(`${engine} ${lang}: edit one Alibaba workspace without changing its neighbor`, async (t) => {
+      const keys = three().slice(0, 2);
+      keys[0].plan = "cn-beijing@llm-one";
+      keys[1].plan = "token-plan";
+      const { page, errors, st } = await open(t, engine, lang, 420, keys);
+      const row = page.locator('.row.provider[data-id="alibaba-cn"]').first();
+      assert.doesNotMatch(await row.innerText(), /aliyuncs\.com/);
+      await row.click();
+      const badge = page.locator(".editor .acc button.proto", { hasText: "llm-one" });
+      await badge.waitFor();
+      assert.equal(await badge.textContent(), "llm-one");
+      assert.match(await badge.getAttribute("title"), /llm-one/);
+      assert.equal(await page.locator(".editor .china-plan").last().textContent(), "Plan");
+      const saved = page.locator(".editor .acc[data-account-id] > .china-bases code");
+      assert.equal(await saved.count(), 0);
+      await badge.click();
+      const panel = page.locator(".china-edit"), ws = panel.locator(".workspace-id");
+      assert.equal(await ws.inputValue(), "llm-one");
+      assert.equal(await panel.locator(".china-bases code").first().textContent(), "https://llm-one.cn-beijing.maas.aliyuncs.com/compatible-mode/v1");
+      await panel.locator("[data-seg=hk]").click();
+      assert.equal(await ws.inputValue(), "");
+      await ws.fill("llm-two");
+      assert.equal(await panel.locator(".china-bases code").first().textContent(), "https://llm-two.cn-hongkong.maas.aliyuncs.com/compatible-mode/v1");
+      assert.equal(await saved.count(), 0);
+      assert.deepEqual(st.posts, []);
+      assert.equal(await sideways(page), false);
+      await panel.locator(".kb .primary").click();
+      await panel.waitFor({ state: "detached" });
+      assert.deepEqual(st.posts, [{ id: china.id, ref: keys[0].id, plan: "cn-hongkong@llm-two" }]);
+      assert.equal(st.keys[1].plan, "token-plan");
+      await page.locator(".editor .acc button.proto", { hasText: "llm-two" }).waitFor();
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  test(`${engine}: legacy Beijing Token Plan is never a workspace`, async (t) => {
+    const keys = three().slice(0, 1);
+    const { page, errors, st } = await open(t, engine, "zh", 800, keys);
+    st.chinaChat = china.regions[2].chat + "/";
+    await page.reload();
+    await page.locator('.row.provider[data-id="alibaba-cn"]').first().click();
+    const plan = page.locator(".china-plan");
+    assert.equal(await plan.textContent(), "Plan");
+    assert.match(await plan.getAttribute("title"), /Token Plan/);
+    await plan.click();
+    const panel = page.locator(".china-edit");
+    await panel.locator("[data-seg=token-plan].on").waitFor();
+    assert.equal(await panel.locator(".workspace-id").count(), 0);
+    assert.equal(await panel.locator(".china-bases code").first().textContent(), china.regions[2].chat);
+    assert.deepEqual(st.posts, []);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`${engine}: keep the existing Qwen Token Plan host without a second plan choice`, async (t) => {
+    const keys = three().slice(0, 1);
+    keys[0].plan = "qwen-token-plan";
+    const { page, errors, st } = await open(t, engine, "en", 900, keys);
+    await page.locator('.row.provider[data-id="alibaba-cn"]').first().click();
+    const plan = page.locator(".china-plan");
+    assert.equal(await plan.textContent(), "Plan");
+    assert.match(await plan.getAttribute("title"), /Token Plan/);
+    await plan.click();
+    const panel = page.locator(".china-edit");
+    await panel.locator("[data-seg=token-plan].on").waitFor();
+    assert.equal(await panel.locator(".china-bases code").first().textContent(), china.regions.at(-1).chat);
+    assert.equal(await panel.locator("[data-seg=qwen-token-plan].on").count(), 1);
+    await panel.locator("[data-seg=bailian]").click();
+    assert.equal(await panel.locator(".china-bases code").first().textContent(), china.regions[2].chat);
+    await panel.locator(".kb button:not(.primary)").click();
+    assert.equal(st.keys[0].plan, "qwen-token-plan");
+    assert.deepEqual(st.posts, []);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`${engine}: adding an Ark key still uses the provider default`, async (t) => {
+    const { page, errors, st } = await open(t, engine, "en", 420, three());
+    await page.locator(".row.provider", { hasText: "Volc" }).first().click();
+    await page.getByRole("button", { name: "Add another key" }).click();
+    const box = page.locator(".acc.adding");
+    await box.locator("input[type=password]").fill("fixture");
+    assert.equal(await box.locator(".china-fields").count(), 0);
+    await box.locator(".kb .primary").click();
+    await box.waitFor({ state: "detached" });
+    assert.equal(st.posts.length, 1);
+    assert.ok(!("plan" in st.posts[0]));
+    assert.deepEqual(errors, []);
+  });
+
   test(`${engine}: no chip for one key on the provider's plan, nor a preset of one plan`, async (t) => {
     const { page, errors } = await open(t, engine, "en", 420, [{ id: "aaaaaaaaaa", name: "coding", masked: "sk-…one", on: true, active: true }]);
     await page.locator(".row.provider", { hasText: "Volc" }).first().click();

@@ -2201,6 +2201,10 @@ func providersState() providersJSON {
 		s.Providers = append(s.Providers, info)
 		media = append(media, gatewayMedia(p, info)...)
 	}
+	// Existing decision-only accounts still edit their original regions.
+	if have["bailian-decision"] {
+		presets = append(presets, *provider.Preset("bailian-decision"))
+	}
 	// partners first, as the add sheet lists them
 	for _, pa := range partners {
 		s.Presets = append(s.Presets, presetJSON{PresetDef: pa.PresetDef, Added: have[pa.ID], Notes: pa.Notes, Langs: pa.Langs, New: !have[pa.ID] && !provider.PartnerNoticed(pa.ID), OwnClient: presetOwnClient(pa.PresetDef)})
@@ -3039,7 +3043,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			}
 			// a preset needs nothing but the key; a saved provider keeps
 			// its key when the form left it blank
-			if pr, err := provider.FromPreset(in.Preset); err == nil && in.Chat == "" && in.Responses == "" && in.Anthropic == "" && in.Gemini == "" {
+			if pr, err := provider.FromPreset(in.Preset); err == nil && in.Chat == "" && in.Responses == "" && in.Anthropic == "" && in.Gemini == "" && !(in.Preset == "alibaba-cn" && in.Decide != "") {
 				pr.Key, pr.KeyName, pr.Models, pr.Fallback, pr.Headers, pr.BalanceToken, pr.Contexts = in.Key, in.KeyName, in.Models, in.Fallback, in.Headers, in.BalanceToken, in.Contexts
 				pr.MaxImages = in.MaxImages
 				pr.ZhipuTeam = in.ZhipuTeam
@@ -3317,6 +3321,15 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				}
 				if req.NoQueue != nil {
 					in.NoQueue = *req.NoQueue
+				}
+				// FromPreset also resolves older clients' IDs to alibaba-cn.
+				// Only the new editor asked to verify a plan before saving.
+				if req.Preset == "alibaba-cn" && in.AlibabaKeyPlan() != "" && strings.TrimSpace(in.Key) != "" {
+					if err := in.PrepareAlibabaKeys(r.Context(), moreKeys); err != nil {
+						fail(rw, err)
+						return
+					}
+					moreKeys = nil
 				}
 				add := provider.Add
 				if req.CopyOf != "" {
@@ -3619,6 +3632,11 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				if old != nil {
 					// the other keys are kept apart, in the Accounts list
 					in.Keys = old.Keys
+					// The China editor binds endpoints per key. A stale
+					// provider form cannot move old keys to a different plan.
+					if old.Preset == "alibaba-cn" && in.Preset == old.Preset && old.Key != "" {
+						in.Chat, in.Responses, in.Anthropic, in.Decide = old.Chat, old.Responses, old.Anthropic, old.Decide
+					}
 					// the editor's picks, or as they were
 					if req.Routing == nil {
 						in.Routing = old.Routing
@@ -4733,14 +4751,22 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		// (PrefillNewKeys)
 		var held map[string]map[string]bool
 		if a := r.PathValue("action"); a == "add" || a == "import" {
+			// Even a stale editor must not try a new China key at the
+			// workspace before its owner has chosen the plan.
+			if strings.TrimSpace(in.Plan) == "" {
+				if p, err := provider.Find(in.ID); err == nil && p.Preset == "alibaba-cn" && !p.DecideOnly() {
+					fail(rw, errors.New("choose the plan for this key"))
+					return
+				}
+			}
 			held = provider.KeysHeld(in.ID)
 		}
 		switch r.PathValue("action") {
 		case "add":
-			err = provider.AddKey(in.ID, in.Name, in.Key, in.Protocol)
+			err = provider.AddKeyOnPlan(r.Context(), in.ID, in.Name, in.Key, in.Protocol, in.Plan)
 		case "import":
 			// many keys pasted at once, one a line or comma separated
-			added, had, err = provider.AddKeys(in.ID, provider.SplitKeys(in.Key), in.Protocol)
+			added, had, err = provider.AddKeysOnPlan(r.Context(), in.ID, provider.SplitKeys(in.Key), in.Protocol, in.Plan)
 		case "protocol":
 			err = provider.SetKeyProtocol(in.ID, in.Ref, in.Protocol)
 		case "weight":
@@ -4748,7 +4774,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		case "plan":
 			// the plan a key is for (KeyAccount.Plan): its endpoints and
 			// its models are that plan's
-			err = provider.SetKeyPlan(in.ID, in.Ref, in.Plan)
+			err = provider.SetKeyPlanChecked(r.Context(), in.ID, in.Ref, in.Plan)
 		case "use":
 			err = provider.UseKey(in.ID, in.Ref)
 		case "remove":
@@ -5374,6 +5400,12 @@ func typed(p, in provider.Provider, proxy *string, insecureTLS, http1 *bool) pro
 	}
 	if v := in.Vertex.Normal(); p.IsVertex() && (v != nil && v.Project != "" || in.Vertex != nil && p.Key != "") {
 		p.Vertex = v // with a key the project may be none: express mode
+	}
+	// The Alibaba form sends the selected plan's complete set of APIs.
+	// A blank Responses or System One URL must not keep a previous
+	// plan's endpoint and send the new key there during Test.
+	if p.Preset == "alibaba-cn" && (in.Chat != "" || in.Decide != "") {
+		p.Chat, p.Responses, p.Anthropic, p.Decide = "", "", "", ""
 	}
 	for _, f := range []struct {
 		to *string

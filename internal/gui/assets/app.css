@@ -3851,6 +3851,22 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .acc .plan.mono { font-family: var(--code-font, var(--code)); font-size: 10.5px; }
 :where(html[data-fonts]) .acc .plan.mono { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .acc.adding { display: grid; gap: 8px; padding: 10px 10px 8px 11px; background: var(--card-2); }
+.china-preview { grid-column: 1 / -1; min-width: 0; }
+.china-preview:empty { display: none; }
+.china-bases .ep { height: auto; align-items: baseline; }
+.china-bases .ep code { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+.china-bases .ep .pl { font-size: 11px; }
+.acc .china-plan { max-width: 100%; }
+.acc .china-plan span { overflow: hidden; text-overflow: ellipsis; }
+.china-fields { display: grid; grid-column: 1 / -1; grid-template-columns: fit-content(120px) minmax(0, 1fr); gap: 8px 12px; align-items: center; min-width: 0; }
+.china-fields .segs { flex-wrap: wrap; max-width: 100%; }
+.china-fields input[aria-invalid=true] { border-color: var(--red); }
+.acc.adding.china { grid-template-columns: minmax(0, 1fr); }
+.acc.adding.china .kb { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .china-fields { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .editor .china-fields label { text-align: start; }
+}
 .acc.adding .kf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px; }
 /* Show/Hide sits in the key's field, so the field keeps its width */
 .acc.adding .kw { position: relative; min-width: 0; }
