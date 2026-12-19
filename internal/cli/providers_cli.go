@@ -241,6 +241,8 @@ const providerUsage = `usage:
                                     groups as office/…, each request sent on in the API the agent spoke)
        magpie provider add bailian-decision sk-… workspace=<workspace id>   (or region= ap-southeast-1, us-east-1, eu-central-1,
                                     ap-northeast-1 or cn-hongkong for that region's workspace, or token-plan with an sk-sp- key)
+       magpie provider add alibaba-cn sk-… region=cn-beijing workspace=<workspace id>
+       magpie provider add alibaba-cn sk-… region=token-plan
        magpie provider add bailian-token-plan sk-sp-…   (Bailian's Token Plan: its chat models, and its decision model for routing groups;
                                     qwen-token-plan is the Qwen AI platform's, qwen-decision its pay-as-you-go decision model)
        magpie provider add qwencloud sk-ws-… region=us-east-1   (Qwen Cloud, Alibaba's international platform, pay as you go;
@@ -2001,11 +2003,9 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 		return fmt.Errorf("native-fetch=on: %s isn't DeepSeek's own Anthropic API", p.Name)
 	}
 	if workspace != "" {
-		// Bailian's decision model is asked at the workspace's own host
-		if !strings.Contains(p.Decide, provider.WorkspaceID) {
-			return fmt.Errorf("workspace= fills in a Bailian workspace's host, and %s's decision API names none", p.Name)
+		if err := p.SetWorkspace(workspace); err != nil {
+			return err
 		}
-		p.Decide = strings.ReplaceAll(p.Decide, provider.WorkspaceID, workspace)
 	}
 	if len(quotaEdits) > 0 {
 		normal := provider.NormalQuotaGroups(p.QuotaGroups)

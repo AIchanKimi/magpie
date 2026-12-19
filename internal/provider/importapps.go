@@ -412,7 +412,9 @@ func imported(name, key string, e endpoints, models []string) (Provider, string)
 			if r != nil {
 				// at one of its regions: that region's endpoints and pages
 				p.atRegionOf(pr, *r)
-				p.Decide = ""
+				if pr.ID != "alibaba-cn" {
+					p.Decide = ""
+				}
 			}
 			if n := strings.ToLower(name); n == "" || n == "default" {
 				p.Name = pr.Name
@@ -515,6 +517,10 @@ func presetAt(e endpoints) (*PresetDef, *Region, bool) {
 			r := &pr.Regions[j]
 			if r.Chat == "" && r.Responses == "" && r.Anthropic == "" {
 				continue
+			}
+			if strings.Contains(r.Chat, WorkspaceID) {
+				ws := r.atWorkspace(e)
+				r = &ws
 			}
 			if hit, exact := at(r.Chat, r.Responses, r.Anthropic); exact && hit {
 				return pr, r, true

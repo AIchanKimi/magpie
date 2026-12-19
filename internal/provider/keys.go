@@ -40,7 +40,8 @@ type KeyAccount struct {
 	// Plan, on a preset whose plans are sold on keys of their own
 	// (PresetDef.KeyPlans), is the id of the Region the key is for: its
 	// requests go to that plan's endpoints, and it is asked only for that
-	// plan's models. Empty is the provider's own plan, as before.
+	// plan's models. A Bailian workspace appends @ and its ID.
+	// Empty is the provider's own plan, as before.
 	Plan string `json:"plan,omitempty"`
 }
 
@@ -320,6 +321,12 @@ func KeysListed() int64 { return keysListed.Load() }
 // AddKey saves one more key for a provider, on: it takes requests after
 // the ones before it. It becomes the first when the provider has none.
 func AddKey(id, name, key string, proto Protocol) error {
+	return AddKeyOnPlan(context.Background(), id, name, key, proto, "")
+}
+
+// AddKeyOnPlan saves the choice with the key, before any refresh can
+// see the key at the provider's default endpoints.
+func AddKeyOnPlan(ctx context.Context, id, name, key string, proto Protocol, plan string) error {
 	name, key = strings.TrimSpace(name), strings.TrimSpace(key)
 	if err := keyProtocolOK(proto); err != nil {
 		return err
@@ -346,12 +353,7 @@ func AddKey(id, name, key string, proto Protocol) error {
 		}
 		return fmt.Errorf("%s already has this key", p.Name)
 	}
-	if p.Key == "" {
-		p.Key, p.KeyName, p.KeyProtocol = key, name, proto
-	} else {
-		p.Keys = append(p.Keys, KeyAccount{Name: name, Key: key, Protocol: proto})
-	}
-	return Save(*p)
+	return p.saveNewKeys(ctx, []string{key}, name, proto, plan)
 }
 
 // AnonymousKey is the key the provider is asked with when the user has
@@ -427,6 +429,11 @@ func AllKeys(id string) ([]string, error) {
 // with the protocol given: those it has already are passed over. added is
 // how many were new, had how many it had.
 func AddKeys(id string, keys []string, proto Protocol) (added, had int, err error) {
+	return AddKeysOnPlan(context.Background(), id, keys, proto, "")
+}
+
+// AddKeysOnPlan takes one batch for one plan. Existing keys keep their plans.
+func AddKeysOnPlan(ctx context.Context, id string, keys []string, proto Protocol, plan string) (added, had int, err error) {
 	if err := keyProtocolOK(proto); err != nil {
 		return 0, 0, err
 	}
@@ -441,6 +448,7 @@ func AddKeys(id string, keys []string, proto Protocol) (added, had int, err erro
 	for _, k := range p.KeyList() {
 		seen[k.ID] = true
 	}
+	var fresh []string
 	for _, key := range keys {
 		key = strings.TrimSpace(key)
 		if key == "" {
@@ -451,20 +459,61 @@ func AddKeys(id string, keys []string, proto Protocol) (added, had int, err erro
 			continue
 		}
 		seen[keyID(key)] = true
-		added++
-		if p.Key == "" {
-			p.Key, p.KeyName, p.KeyProtocol = key, "", proto
-		} else {
-			p.Keys = append(p.Keys, KeyAccount{Key: key, Protocol: proto})
-		}
+		fresh = append(fresh, key)
 	}
-	if added == 0 {
+	if len(fresh) == 0 {
 		if had > 0 {
 			return 0, had, fmt.Errorf("%s already has these keys", p.Name)
 		}
 		return 0, 0, errors.New("paste the keys to add")
 	}
-	return added, had, Save(*p)
+	err = p.saveNewKeys(ctx, fresh, "", proto, plan)
+	if err != nil && plan != "" {
+		return 0, had, err
+	}
+	return len(fresh), had, err
+}
+
+func (p Provider) saveNewKeys(ctx context.Context, keys []string, name string, proto Protocol, plan string) error {
+	selected, err := p.checkedKeyPlan(plan)
+	if err != nil {
+		return err
+	}
+	if plan != "" && p.Preset == "alibaba-cn" && !p.Off {
+		for _, key := range keys {
+			q := p.WithKey(KeyAccount{Key: key, Protocol: proto, Plan: selected})
+			if err := q.checkAlibabaKey(ctx); err != nil {
+				return err
+			}
+		}
+		if err := p.checkUnchanged(); err != nil {
+			return err
+		}
+	}
+	for _, key := range keys {
+		k := KeyAccount{Key: key, Name: name, Protocol: proto, Plan: selected}
+		if p.Key == "" {
+			p.Key, p.KeyName, p.KeyProtocol = key, name, proto
+			if plan != "" {
+				p.KeyPlan = selected
+			}
+		} else {
+			p.Keys = append(p.Keys, k)
+		}
+	}
+	return Save(p)
+}
+
+// A slow list request must not overwrite another edit.
+func (p Provider) checkUnchanged() error {
+	now, err := Find(p.ID)
+	if err != nil {
+		return err
+	}
+	if !sameStored(*now, p) {
+		return fmt.Errorf("%s changed while checking the key; try again", p.Name)
+	}
+	return nil
 }
 
 // keyReadsAtOnce is how many of one provider's keys have their balance,
@@ -542,28 +591,45 @@ func SetKeyProtocol(id, keyRef string, proto Protocol) error {
 // for; empty is the provider's own. Its requests then go to that plan's
 // endpoints, with that plan's models (WithKey).
 func SetKeyPlan(id, keyRef, plan string) error {
+	return setKeyPlan(context.Background(), id, keyRef, plan, false)
+}
+
+// SetKeyPlanChecked verifies a changed China key at its selected endpoint
+// before the editor commits it. Other vendors keep SetKeyPlan's behavior.
+func SetKeyPlanChecked(ctx context.Context, id, keyRef, plan string) error {
+	return setKeyPlan(ctx, id, keyRef, plan, true)
+}
+
+func setKeyPlan(ctx context.Context, id, keyRef, plan string, check bool) error {
 	p, err := Find(id)
 	if err != nil {
 		return err
 	}
-	plan = strings.TrimSpace(plan)
-	if plan != "" {
-		pr := Preset(p.Preset)
-		if pr == nil || !pr.KeyPlans {
-			return fmt.Errorf("%s's keys are all on one plan", p.Name)
-		}
-		if !slices.ContainsFunc(pr.Regions, func(r Region) bool { return r.ID == plan }) {
-			return fmt.Errorf("%s has no plan %q", pr.Name, plan)
-		}
-		// the provider's own plan is kept as none: the key follows the
-		// provider when its plan is changed in the editor
-		if r := p.regionOf(pr); r != nil && r.ID == plan {
-			plan = ""
-		}
+	plan, err = p.checkedKeyPlan(plan)
+	if err != nil {
+		return err
 	}
 	i, ok := findKey(p, keyRef)
 	if !ok {
 		return fmt.Errorf("%s has no such key", p.Name)
+	}
+	if check && p.Preset == "alibaba-cn" {
+		if plan == "" {
+			return errors.New("choose the plan for this key")
+		}
+		k := p.first()
+		if i >= 0 {
+			k = p.Keys[i]
+		}
+		k.Plan = plan
+		if !p.Off && !k.Off {
+			if err := p.WithKey(k).checkAlibabaKey(ctx); err != nil {
+				return err
+			}
+			if err := p.checkUnchanged(); err != nil {
+				return err
+			}
+		}
 	}
 	if i < 0 {
 		p.KeyPlan = plan
@@ -571,6 +637,32 @@ func SetKeyPlan(id, keyRef, plan string) error {
 		p.Keys[i].Plan = plan
 	}
 	return Save(*p)
+}
+
+// checkedKeyPlan applies the same rules to a new key and a change of plan.
+func (p Provider) checkedKeyPlan(plan string) (string, error) {
+	plan = strings.TrimSpace(plan)
+	if plan != "" {
+		pr := Preset(p.Preset)
+		if pr == nil || !pr.KeyPlans {
+			return "", fmt.Errorf("%s's keys are all on one plan", p.Name)
+		}
+		if pr.ID == "alibaba-cn" {
+			if p.DecideOnly() || alibabaKeyRegion(pr, plan) == nil {
+				return "", fmt.Errorf("invalid Alibaba plan or workspace")
+			}
+			return plan, nil
+		}
+		if !slices.ContainsFunc(pr.Regions, func(r Region) bool { return r.ID == plan }) {
+			return "", fmt.Errorf("%s has no plan %q", pr.Name, plan)
+		}
+		// the provider's own plan is kept as none: the key follows the
+		// provider when its plan is changed in the editor
+		if r := p.regionOf(pr); r != nil && r.ID == plan {
+			plan = ""
+		}
+	}
+	return plan, nil
 }
 
 // MaxKeyWeight is the most a key's weight can be.

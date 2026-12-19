@@ -20,14 +20,14 @@ func TestQwenTokenPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Chat != "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1" || p.Anthropic != "https://token-plan.maas.qianwenaiapi.com/apps/anthropic" || p.Responses != "" {
+	if p.Chat != "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1" || p.Anthropic != "https://token-plan.maas.qianwenaiapi.com/apps/anthropic" || p.Responses != p.Chat || p.Decide != p.Chat {
 		t.Fatalf("endpoints: %q %q %q", p.Chat, p.Responses, p.Anthropic)
 	}
-	if got := p.planModels(nil); len(got) != len(Preset("qwen-token-plan").Models) || got[1].ID != "qwen4-max" {
+	if got := p.planModels(nil); len(got) != len(alibabaPlanModels) || got[1].ID != "qwen4-max" {
 		t.Fatalf("plan's: %+v", got)
 	}
 	im, _ := imported("Qwen", "sk-sp-x", endpoints{chat: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1"}, nil)
-	if im.Preset != "qwen-token-plan" {
+	if im.Preset != "alibaba-cn" || !QianwenPlan(im) {
 		t.Fatalf("imported: %+v", im)
 	}
 }
@@ -74,14 +74,14 @@ func TestBailianTokenPlan(t *testing.T) {
 	if u, err := p.DecideModelURL(context.Background(), BailianDecision); err != nil || u != root+"/compatible-mode/v1/systemone" {
 		t.Fatalf("asked at %q %v", u, err)
 	}
-	if pr := Preset("bailian-token-plan"); pr.Icon != "bailian-color" || !slices.Equal(pr.Models, Preset("qwen-token-plan").Models) {
+	if pr := Preset("bailian-token-plan"); pr.Icon != "bailian-color" || !slices.Equal(p.regionOf(pr).Models, alibabaPlanModels) {
 		t.Fatalf("preset: %+v", pr)
 	}
 	if got := p.planModels(nil); len(got) != len(alibabaPlanModels) || got[1].ID != "qwen4-max" {
 		t.Fatalf("plan's: %+v", got)
 	}
 	im, _ := imported("Bailian", "sk-sp-x", endpoints{chat: root + "/compatible-mode/v1"}, nil)
-	if im.Preset != "bailian-token-plan" {
+	if im.Preset != "alibaba-cn" || im.Chat != bailianTokenPlanBase || im.Decide != im.Chat {
 		t.Fatalf("imported: %+v", im)
 	}
 
@@ -167,7 +167,7 @@ func TestQwenDecisionPreset(t *testing.T) {
 	if u, err := p.DecideModelURL(context.Background(), BailianDecision); err != nil || u != "https://maas.qianwenaiapi.com/compatible-mode/v1/systemone" {
 		t.Fatalf("asked at %q %v", u, err)
 	}
-	if Preset("qwen-decision").Icon != "qwen-color" || Preset("bailian-decision").Icon != "bailian-color" {
+	if Preset("qwen-decision").Icon != "bailian-color" || Preset("bailian-decision").Icon != "bailian-color" {
 		t.Fatal("icons")
 	}
 }

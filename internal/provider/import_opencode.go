@@ -32,7 +32,7 @@ func openCodeAuthPath() string {
 // same address. An id at a host the preset doesn't serve (SiliconFlow's
 // .com beside the preset's .cn) is left out: its key would be sent there.
 // The ids' hosts are models.dev's api for each, what OpenCode itself sends
-// to, and it is the preset's own address, not one of its regions. Where a
+// to, including old ids that name a specific region through FromPreset. Where a
 // region would be the right target — Zhipu's, Z.ai's, StepFun's and
 // Volcengine's pay-as-you-go ids beside plan-first defaults, MiniMax's and
 // Tencent's coding plans — auth.json says nothing to pick a region by, so
@@ -71,9 +71,9 @@ func readOpenCodeAuth(path string) ([]AppImport, error) {
 			continue // OpenCode passes over what it can't read too
 		}
 		it := AppImport{Ref: id, From: "auth.json"}
-		pr := Preset(openCodePresets[id])
+		pr, err := FromPreset(openCodePresets[id])
 		name := id
-		if pr != nil {
+		if err == nil {
 			name = pr.Name
 		}
 		skip := ""
@@ -82,12 +82,15 @@ func readOpenCodeAuth(path string) ([]AppImport, error) {
 			skip = "it is a sign-in, not a key; add the subscription in magpie"
 		case e.Type != "api":
 			continue
-		case pr == nil:
+		case err != nil:
 			skip = "it has no base URL" // OpenCode keeps only its key here
 		case strings.TrimSpace(e.Key) == "":
 			skip = "it has no API key"
 		default:
 			it.Provider, skip = imported(name, strings.TrimSpace(e.Key), endpoints{pr.Chat, pr.Responses, pr.Anthropic, ""}, nil)
+			if pr.Preset == "alibaba-cn" {
+				it.Provider.ID = pr.ID
+			}
 		}
 		if skip != "" {
 			it.Provider, it.Skip = Provider{Name: name}, skip

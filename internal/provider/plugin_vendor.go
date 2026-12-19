@@ -111,7 +111,7 @@ func (p Provider) VendorPreset() string {
 // custom provider.
 func (p Provider) DashScope() bool {
 	switch p.VendorPreset() {
-	case "qwen", "qwen-cn", "qwen-token-plan", "bailian-token-plan", "alibaba-token-plan", "qwencloud", "qwencloud-token-plan":
+	case "qwen", "qwen-cn", "alibaba-cn", "qwen-token-plan", "bailian-token-plan", "alibaba-token-plan", "qwencloud", "qwencloud-token-plan":
 		return true
 	}
 	h := p.VendorHost()

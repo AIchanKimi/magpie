@@ -155,3 +155,25 @@ func TestBailianDecisionPreviewIdHeldToTheDisabledList(t *testing.T) {
 		t.Fatalf("Bailian was asked %v", up.asked)
 	}
 }
+
+// A shared DashScope key cannot answer System One. The workspace key
+// must be reached at its own host even when it is second (#10382).
+func TestAlibabaMixedKeysSystemOne(t *testing.T) {
+	fresh(t)
+	p, err := provider.FromPreset("alibaba-cn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key, p.Models = "shared", []string{"qwen3.6-flash", "decision-model"}
+	p.Keys = []provider.KeyAccount{{Key: "sk-ws", Plan: "cn-beijing" + "@" + "ws-1"}}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	up := &bailianSystemOne{answer: bailianDocAnswer}
+	s.client.Transport = up
+	ask := strings.Replace(bailianDocAsk, `"model":"decision-model"`, `"model":"alibaba-cn/decision-model"`, 1)
+	if code, body := sendTo(s, "/v1/systemone", ask); code != 200 || len(up.asked) != 1 {
+		t.Fatalf("mixed-key decision: %d %s", code, body)
+	}
+}

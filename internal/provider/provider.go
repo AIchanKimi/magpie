@@ -1908,7 +1908,7 @@ func save(p Provider, picked bool, stamps stampMode) error {
 				return fmt.Errorf("%s: %w", p.ID, err)
 			}
 		}
-		if strings.Contains(p.Decide, WorkspaceID) {
+		if strings.Contains(p.Decide, WorkspaceID) || p.Preset == "alibaba-cn" && (strings.Contains(p.Chat, WorkspaceID) || strings.Contains(p.Anthropic, WorkspaceID) || strings.Contains(p.Responses, WorkspaceID)) {
 			return errors.New("Bailian's decision model is asked at your workspace's host: give its workspace ID (workspace=… or the editor's Workspace ID), or pick the Token Plan")
 		}
 		if p.Key == "" && !keyOptional(p) && !p.IsVertex() {
@@ -2193,6 +2193,18 @@ func AddCopy(p Provider, from string) (string, error) {
 	if p.Key == "" {
 		p.Key, p.KeyName, p.KeyProtocol, p.KeyWeight, p.KeyPlan = src.Key, src.KeyName, src.KeyProtocol, src.KeyWeight, src.KeyPlan
 		p.Keys = slices.Clone(src.Keys)
+		// A copy made from an older China provider may choose another
+		// default region. Keep inherited keys on the original host.
+		if plan := src.AlibabaKeyPlan(); p.Preset == "alibaba-cn" && plan != "" && plan != p.AlibabaKeyPlan() {
+			if p.KeyPlan == "" {
+				p.KeyPlan = plan
+			}
+			for i := range p.Keys {
+				if p.Keys[i].Plan == "" {
+					p.Keys[i].Plan = plan
+				}
+			}
+		}
 		p.Routing, p.Sink, p.Affinity = src.Routing, src.Sink, src.Affinity
 		// the balance token belongs to the account the keys sign in to, so it
 		// comes with them. A copy pasted its own key is another account
@@ -2707,7 +2719,11 @@ func normalize(p Provider) Provider {
 	// stays, so whatever the agents, groups and usage named it by keeps
 	// finding it
 	if a, ok := presetAliases[p.Preset]; ok {
-		p.Preset = a.preset
+		// A mirror cannot tell the two Token Plans apart by path. Its
+		// old preset still identifies its plan, including Qwen's retries.
+		if a.preset != "alibaba-cn" || p.alibabaRegion(Preset(a.preset)) != nil {
+			p.Preset = a.preset
+		}
 	}
 	// a preset's endpoints its vendor has moved since (Tencent Cloud's
 	// Token Plan 个人版, ysm119) are where they are now
@@ -2795,10 +2811,16 @@ func normalize(p Provider) Provider {
 	// and a Mistral provider saved before the preset had its Responses
 	// API, where its chat completions are (mistral_responses.go)
 	p.mistralResponsesFilled()
-	// and a Bailian Token Plan provider saved before the preset had its
-	// Responses API (#9203), where its chat completions are
-	if p.Preset == "bailian-token-plan" && p.Account == nil && p.Responses == "" && strings.EqualFold(openAIBase(p.Chat), bailianTokenPlanBase) {
-		p.Responses = bailianTokenPlanBase
+	// Fill missing APIs on old China presets only at their exact bases.
+	// Never replace a custom URL or infer support on another region.
+	if p.Preset == "alibaba-cn" && p.Account == nil {
+		switch base := strings.ToLower(openAIBase(p.Chat)); base {
+		case bailianTokenPlanBase, qwenTokenPlanBase, beijingDashScopeBase:
+			p.Responses = cmp.Or(p.Responses, base)
+			if base == qwenTokenPlanBase {
+				p.Decide = cmp.Or(p.Decide, base)
+			}
+		}
 	}
 	// Azure OpenAI's resource, however its endpoint was pasted, is asked
 	// on its v1 API, chat completions and Responses both (azure.go)

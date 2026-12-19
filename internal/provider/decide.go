@@ -1198,6 +1198,7 @@ func deciders(keep func(id string) bool) []Entry {
 	s := settings.Load()
 	off := disabledNow()
 	for _, p := range All() {
+		p = p.decisionView()
 		if !p.Decides() || !p.On() || p.ServesNone() && !p.DecideOnly() {
 			continue
 		}
@@ -1257,6 +1258,7 @@ func RouteDecider(model string) (Provider, string, error) {
 	}
 	var on []Provider
 	for _, p := range All() {
+		p = p.decisionView()
 		if p.Decides() && p.On() {
 			on = append(on, p)
 		}
@@ -1398,6 +1400,7 @@ func resolveDecideModel(p Provider, name string) (string, bool) {
 func deciderByID(id string) (Provider, bool) {
 	id = strings.ToLower(strings.TrimSpace(id))
 	for _, p := range All() {
+		p = p.decisionView()
 		if p.Decides() && p.ID == id {
 			return p, true
 		}
@@ -1583,6 +1586,7 @@ func (p Provider) decideAsked(ctx context.Context) ([]catalog.Model, error) {
 // AskSystemOne sends model the smallest System One question at p's
 // decision API, and says why it wasn't answered.
 func (p Provider) AskSystemOne(ctx context.Context, model string) error {
+	p = p.decisionView()
 	// the model's own headers, and its own proxy (modelproxy.go)
 	ctx = WithModel(ctx, p.ID, model)
 	if ModelProxy(p.ID, model) != "" {

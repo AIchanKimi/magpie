@@ -265,7 +265,7 @@ func (p Provider) defaultPlanCatalog() string {
 		return ""
 	}
 	chosen := pr.Catalog
-	if r := p.regionOf(pr); r != nil {
+	if r := p.modelRegion(pr); r != nil {
 		chosen = cmp.Or(r.Catalog, chosen)
 	}
 	cs := (Provider{Catalog: chosen}).Catalogs()
@@ -707,6 +707,9 @@ func (p Provider) List(ctx context.Context) ([]catalog.Model, error) {
 // ListAll is List with the models served on an API of their own kept:
 // embedding and rerank models, tagged Serves.
 func (p Provider) ListAll(ctx context.Context) ([]catalog.Model, error) {
+	if p.Preset == "alibaba-cn" && !p.keyView && p.KeyPlan != "" {
+		p = p.WithKey(p.first())
+	}
 	if p.ListsOff() {
 		return nil, ErrListOff
 	}
@@ -1491,6 +1494,19 @@ func (p Provider) atRegion(r Region) bool {
 // the same paths, and a GLM Coding Plan its pay as you go's messages
 // endpoint: the host and the other endpoints tell them apart.
 func (p Provider) regionOf(pr *PresetDef) *Region {
+	if pr.ID == "alibaba-cn" {
+		if r := p.alibabaRegion(pr); r != nil {
+			return r
+		}
+		if a, ok := presetAliases[p.Preset]; ok && a.preset == pr.ID {
+			for i := range pr.Regions {
+				if pr.Regions[i].ID == a.region {
+					return &pr.Regions[i]
+				}
+			}
+		}
+		return nil
+	}
 	var best *Region
 	top := 0
 	for i, r := range pr.Regions {
@@ -1522,6 +1538,21 @@ func basePath(raw string) string {
 	return ""
 }
 
+// modelRegion also knows the model list of an Alibaba plan behind a
+// mirror. Both Token Plans share a catalog and model lists. The catalog
+// says nothing about where to send a key or how to read its quota.
+func (p Provider) modelRegion(pr *PresetDef) *Region {
+	if r := p.regionOf(pr); r != nil || pr.ID != "alibaba-cn" || p.Catalog == "" {
+		return r
+	}
+	for i := range pr.Regions {
+		if pr.Regions[i].Catalog == p.Catalog {
+			return &pr.Regions[i]
+		}
+	}
+	return nil
+}
+
 // planModels keeps a plan's own models of a vendor's list (PresetDef.Only),
 // or gives the plan's when the list has none; a plan with models but no
 // Only gives them only when there is no list. Any other provider's list is
@@ -1533,7 +1564,7 @@ func (p Provider) planModels(ms []catalog.Model) []catalog.Model {
 		return ms
 	}
 	models := pr.Models
-	if r := p.regionOf(pr); r != nil && r.Models != nil {
+	if r := p.modelRegion(pr); r != nil && r.Models != nil {
 		models = r.Models
 	}
 	if p.IsVertex() && p.Vertex != nil {
@@ -1558,7 +1589,7 @@ func (p Provider) planModels(ms []catalog.Model) []catalog.Model {
 	}
 	if len(out) == 0 {
 		var images map[string]bool
-		if r := p.regionOf(pr); r != nil {
+		if r := p.modelRegion(pr); r != nil {
 			images = r.Images
 		}
 		for _, id := range models {
@@ -1678,7 +1709,7 @@ func (p Provider) planMedia(ids func(*Region) []string, draws, films bool, serve
 	var out []catalog.Model
 	seen := map[string]bool{}
 	for _, v := range views {
-		r := v.regionOf(pr)
+		r := v.modelRegion(pr)
 		if r == nil {
 			r = own
 		}

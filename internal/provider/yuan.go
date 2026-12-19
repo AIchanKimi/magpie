@@ -17,7 +17,7 @@ import (
 var yuanPresets = map[string]bool{
 	"deepseek": true, "zhipu": true, "volcengine": true, "volcengine-decision": true,
 	"tencent-cloud": true, "baidu-qianfan": true, "huaweicloud": true,
-	"bailian-token-plan": true, "bailian-decision": true, "siliconflow": true, "modelscope": true,
+	"bailian-decision": true, "siliconflow": true, "modelscope": true,
 }
 
 // PricesInYuan is whether p sells in China's yuan, for Settings' currency
@@ -40,6 +40,9 @@ func (p Provider) PricesInYuan() bool {
 	}
 	cs := p.Catalogs()
 	if pr := Preset(p.Preset); pr != nil {
+		if pr.ID == "alibaba-cn" && p.regionOf(pr) != nil {
+			return true
+		}
 		if h != "" && !sameSite(h, HostOf(cmp.Or(pr.Chat, pr.Anthropic, pr.Responses, pr.Decide))) {
 			return false
 		}

@@ -27,6 +27,17 @@ func (p Provider) keyRegion(plan string) (pr *PresetDef, r, cur *Region) {
 	if pr == nil || !pr.KeyPlans {
 		return nil, nil, nil
 	}
+	if pr.ID == "alibaba-cn" {
+		r = alibabaKeyRegion(pr, plan)
+		if r == nil {
+			// A damaged binding must never send a key to the default host.
+			return pr, &Region{}, nil
+		}
+		if p.Chat == r.Chat && p.Anthropic == r.Anthropic && p.Responses == r.Responses && p.Decide == r.Decide {
+			return nil, nil, nil
+		}
+		return pr, r, nil
+	}
 	for i := range pr.Regions {
 		if pr.Regions[i].ID == plan {
 			r = &pr.Regions[i]
@@ -51,7 +62,15 @@ func (p Provider) atKeyPlan(plan string) Provider {
 	if r == nil {
 		return p
 	}
-	host := p.ownHost(cur)
+	// A workspace host belongs to just that key. Keep each Alibaba
+	// endpoint on its own host, including when the provider uses a proxy.
+	var host string
+	if pr.ID != "alibaba-cn" {
+		host = p.ownHost(cur)
+	} else {
+		// Custom list and media URLs belong to the original key's host.
+		p.ModelsURL, p.MediaURL, p.Gemini = "", "", ""
+	}
 	p.atRegionOf(pr, *r)
 	if host != "" {
 		for _, u := range []*string{&p.Chat, &p.Responses, &p.Anthropic} {
@@ -136,7 +155,7 @@ func (p Provider) planList() []string {
 	if pr == nil {
 		return nil
 	}
-	r := p.regionOf(pr)
+	r := p.modelRegion(pr)
 	if r == nil {
 		return nil
 	}
@@ -149,6 +168,10 @@ func (p Provider) planList() []string {
 	}
 	for _, l := range [][]string{r.Embeddings, r.Rerankers, r.Drawers, r.Videos} {
 		out = append(out, l...)
+	}
+	if pr.ID == "alibaba-cn" {
+		out = append(out, r.Speakers...)
+		out = append(out, r.Transcribers...)
 	}
 	return out
 }
@@ -166,6 +189,9 @@ func (p Provider) PlanServing(model string) func(KeyAccount) bool {
 	}
 	lists := map[string][]string{} // each plan's, found once
 	return func(k KeyAccount) bool {
+		if p.Preset == "alibaba-cn" && (model == BailianDecision || model == bailianDecisionPreview) {
+			return p.atKeyPlan(k.Plan).DecidesModel(model)
+		}
 		if m, ok := p.AccountModels[keyID(k.Key)]; ok && containsFold(m, model) || p.accountAdds(keyID(k.Key), model) {
 			return true
 		}

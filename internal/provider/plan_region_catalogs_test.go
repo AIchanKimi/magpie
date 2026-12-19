@@ -40,8 +40,12 @@ func planRegionProvider(t *testing.T, preset, region, model string) Provider {
 	if pr == nil {
 		t.Fatalf("missing preset %s", preset)
 	}
-	p := Provider{ID: preset, Name: pr.Name, Preset: preset, Key: "fixture-key", Models: []string{model},
-		Chat: pr.Chat, Responses: pr.Responses, Anthropic: pr.Anthropic}
+	p, err := FromPreset(preset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key, p.Models = "fixture-key", []string{model}
+	p.Catalog = "" // exercise the catalog chosen at normalization
 	if region != "" {
 		found := false
 		for _, r := range pr.Regions {

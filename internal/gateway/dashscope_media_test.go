@@ -153,7 +153,14 @@ func TestTokenPlansNameEveryKind(t *testing.T) {
 			t.Fatal(err)
 		}
 		p.ID, p.Key = preset, "sk-sp-key"
-		if chat := provider.Preset(preset).Models; !slices.Contains(chat, "deepseek-v4.1-flash-1017") {
+		pr := provider.Preset(preset)
+		chat := pr.Models
+		for _, r := range pr.Regions {
+			if r.Chat == p.Chat {
+				chat = r.Models
+			}
+		}
+		if !slices.Contains(chat, "deepseek-v4.1-flash-1017") {
 			t.Fatalf("%s chats with %v", preset, chat)
 		}
 		if got := ids(p.PlanDrawers()); !strings.Contains(strings.Join(got, ","), "qwen-image-3.0-pro") {

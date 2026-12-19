@@ -255,11 +255,14 @@ func TestImportOpenCodeVendorPresets(t *testing.T) {
 			t.Errorf("%s: skipped: %s", id, it.Skip)
 			continue
 		}
-		pr := Preset(want[id])
-		if pr == nil {
+		pr, err := FromPreset(want[id])
+		if err != nil {
 			t.Fatalf("preset %s: none", want[id])
 		}
-		if it.Provider.Preset != pr.ID || it.Provider.Name != pr.Name || it.Provider.Chat != pr.Chat || it.Provider.Key != "sk-oc-"+id {
+		if id == "alibaba-token-plan-cn" && (it.Provider.ID != "bailian-token-plan" || it.Provider.Responses != bailianTokenPlanBase || it.Provider.Decide != bailianTokenPlanBase) {
+			t.Errorf("wrong plan: %+v", it.Provider)
+		}
+		if it.Provider.Preset != pr.Preset || it.Provider.Name != pr.Name || it.Provider.Chat != pr.Chat || it.Provider.Key != "sk-oc-"+id {
 			t.Errorf("%s: got %+v, want the %s preset", id, it.Provider, pr.ID)
 		}
 	}

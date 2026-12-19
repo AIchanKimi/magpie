@@ -90,6 +90,15 @@ func tuiWords(t *testing.T) (all []string, fmts map[string]bool) {
 	for _, r := range sessRanges {
 		add(r.name)
 	}
+	add(provider.Preset("alibaba-cn").Name)
+	// alibabaPlanPicker reads the plan labels from the preset.
+	for _, r := range provider.Preset("alibaba-cn").Regions {
+		switch r.ID {
+		case "qwen-token-plan", "qwen-decision": // product names
+		default:
+			add(r.Name)
+		}
+	}
 	for _, api := range customAPIs {
 		add(api.name)
 	}

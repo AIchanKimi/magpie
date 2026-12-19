@@ -18,6 +18,7 @@ import (
 //	preset     a preset id (magpie presets); the preset's endpoints are used.
 //	           Not google-vertex, asked at the user's own Google Cloud project
 //	region     with a preset that has regions, which one
+//	workspace  the workspace ID for a Bailian workspace region
 //	name       the provider's name; required without a preset
 //	id         its id; derived from the name when absent
 //	key        the API key; the user can paste one when absent
@@ -74,7 +75,7 @@ func importFromQuery(q url.Values) (Provider, error) {
 
 	var p Provider
 	if id := get("preset"); id != "" {
-		if p, err = FromPreset(strings.ToLower(id)); err != nil {
+		if p, err = FromPresetRegion(strings.ToLower(id), get("region")); err != nil {
 			return Provider{}, err
 		}
 		if p.IsVertex() {
@@ -82,21 +83,9 @@ func importFromQuery(q url.Values) (Provider, error) {
 			// own credentials: nothing a link could hand over
 			return Provider{}, errorf("%s is added with your own Google Cloud project, not from a link: magpie provider add %s project=<id>, or Add in the app", p.Name, VertexPreset)
 		}
-		if r := get("region"); r != "" {
-			found := false
-			pr := Preset(p.Preset)
-			r = RegionID(p.Preset, r) // a link made before its region was merged still adds
-			for _, reg := range pr.Regions {
-				if reg.ID == r {
-					// atRegionOf is where a region's endpoints land: chat,
-					// responses, anthropic and a decision host of its own,
-					// plus that region's key page, docs and catalog
-					p.atRegionOf(pr, reg)
-					found = true
-				}
-			}
-			if !found {
-				return Provider{}, errorf("%s has no region %q", p.Name, r)
+		if ws := get("workspace"); ws != "" {
+			if err := p.SetWorkspace(ws); err != nil {
+				return Provider{}, err
 			}
 		}
 		if n := get("name"); n != "" {

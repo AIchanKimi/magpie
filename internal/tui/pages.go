@@ -762,7 +762,11 @@ func (m *model) openPresets() {
 		provider.NoticePartners(shown...)
 	}()
 	for _, d := range provider.Presets() {
-		items = append(items, agent.Option{Value: d.ID, Note: d.Name + " · " + kindNote(d.Kind)})
+		name := d.Name
+		if d.ID == "alibaba-cn" {
+			name = tr(d.Name) + " · DashScope"
+		}
+		items = append(items, agent.Option{Value: d.ID, Note: name + " · " + kindNote(d.Kind)})
 	}
 	for _, c := range customAPIs {
 		items = append(items, agent.Option{Value: c.id, Note: trf("your own · %s API, at its address", tr(c.name))})
@@ -779,6 +783,9 @@ func (m *model) openPresets() {
 				p, err := provider.FromPreset(id)
 				if err != nil {
 					return flashMsg{text: err.Error()}
+				}
+				if id == "alibaba-cn" {
+					return alibabaPlanPicker(provider.Preset(id))
 				}
 				if p.IsVertex() {
 					return askMsg{vertexProjectAsk(p)}
@@ -810,6 +817,40 @@ func (m *model) openPresets() {
 	}
 	m.pk.refilter()
 	m.mode = modePick
+}
+
+// Pick one China endpoint before asking for the key. The old Qwen
+// Token Plan address remains available through its preset alias.
+func alibabaPlanPicker(pr *provider.PresetDef) picker {
+	crumbs := []string{tr("providers"), tr("add"), tr(pr.Name)}
+	pk := picker{crumbs: crumbs, input: newInput(tr("a region or plan"))}
+	for _, r := range pr.Regions {
+		if r.ID == "qwen-decision" {
+			continue
+		}
+		pk.items = append(pk.items, agent.Option{Value: r.ID, Note: tr(r.Name)})
+	}
+	pk.onPick = func(region string) tea.Cmd {
+		return func() tea.Msg {
+			p, err := provider.FromPresetRegion(pr.ID, region)
+			if err != nil {
+				return flashMsg{text: err.Error()}
+			}
+			if !strings.Contains(p.Chat, provider.WorkspaceID) {
+				return askMsg{addKeyAsk(p)}
+			}
+			return askMsg{ask{crumbs: append(crumbs, region), input: newInput(tr("Bailian workspace ID")), onEnter: func(id string) tea.Cmd {
+				return func() tea.Msg {
+					if err := p.SetWorkspace(id); err != nil {
+						return flashMsg{text: err.Error()}
+					}
+					return askMsg{addKeyAsk(p)}
+				}
+			}}}
+		}
+	}
+	pk.refilter()
+	return pk
 }
 
 // customAPI is an API a provider of the user's own is asked on, as the

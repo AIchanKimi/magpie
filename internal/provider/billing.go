@@ -25,7 +25,7 @@ func BillingOK(s string) bool { return s == "" || s == BillingPlan || s == Billi
 // you go endpoints of their own to tell them apart by.
 var planPresets = map[string]bool{
 	"kimi-code": true, "kimi-code-cn": true,
-	"qwen-token-plan": true, "bailian-token-plan": true, "alibaba-token-plan": true, "qwencloud-token-plan": true,
+	"alibaba-token-plan": true, "qwencloud-token-plan": true,
 	"opencode-go": true, "clinepass": true,
 }
 
@@ -38,7 +38,7 @@ var unsaidPresets = map[string]bool{
 	"minimax": true, "minimax-cn": true, "ollama-cloud": true, "modelscope": true,
 	"nvidia": true, "longcat": true, "commandcode": true, "synthetic": true,
 	"typesafe": true, "vercel-jev": true, "cloudflare-jev": true, "aigocode": true,
-	"bailian-decision": true, "qwen-decision": true, "volcengine-decision": true,
+	"bailian-decision": true, "volcengine-decision": true,
 	"perplexity-decision": true,
 }
 
@@ -70,6 +70,21 @@ func (p Provider) BillingKind() string {
 	pr := Preset(p.Preset)
 	if pr == nil || unsaidPresets[pr.ID] || strings.HasSuffix(pr.ID, "-decision") || (pr.Kind != KindVendor && pr.Kind != KindRelay) {
 		return ""
+	}
+	// The China editor can move even the last key away from the
+	// provider's original endpoint. Count only plans still in use.
+	if pr.ID == "alibaba-cn" && p.plansMixed() {
+		billing := ""
+		for _, k := range p.KeysOn() {
+			next := p.WithKey(k).BillingKind()
+			if billing != "" && next != "" && billing != next {
+				return BillingMixed
+			}
+			if next != "" {
+				billing = next
+			}
+		}
+		return billing
 	}
 	if planPresets[pr.ID] {
 		return BillingPlan

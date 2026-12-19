@@ -154,7 +154,7 @@ type Region struct {
 	Decide string `json:"decide,omitempty"`
 }
 
-// WorkspaceID stands in a decision API's address for the user's Bailian
+// WorkspaceID stands in a Bailian API's address for the user's Bailian
 // workspace id (#647), which the editor and `workspace=` fill in.
 const WorkspaceID = "{WorkspaceId}"
 
@@ -240,9 +240,13 @@ var (
 	alibabaPlanTranscribers = []string{"qwen-audio-3.0-asr-flash"}
 )
 
-// bailianTokenPlanBase is Bailian Token Plan's OpenAI-compatible base, shared
-// by Chat Completions, Responses (#9203) and System One (Decide).
-const bailianTokenPlanBase = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+// Both China Token Plan hosts serve Chat Completions, Responses
+// (#9203) and System One together. They read usage differently.
+const (
+	bailianTokenPlanBase = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+	qwenTokenPlanBase    = "https://" + qianwenPlanHost + "/compatible-mode/v1"
+	beijingDashScopeBase = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+)
 
 // presets are ordered as they appear in the picker.
 var presets = []PresetDef{
@@ -539,39 +543,40 @@ var presets = []PresetDef{
 		Chat: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", Anthropic: "https://dashscope-intl.aliyuncs.com/apps/anthropic",
 		Note:    "DashScope · intl",
 		Website: "https://modelstudio.console.alibabacloud.com", KeysURL: "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"},
-	{ID: "qwen-cn", Name: "Qwen (China)", Icon: "qwen-color", Kind: KindVendor, Catalog: "alibaba",
-		Chat: "https://dashscope.aliyuncs.com/compatible-mode/v1", Anthropic: "https://dashscope.aliyuncs.com/apps/anthropic",
-		Note:    "DashScope · China",
-		Website: "https://bailian.console.aliyun.com", KeysURL: "https://bailian.console.aliyun.com/?tab=model#/api-key"},
-	// Alibaba's Token Plan is sold twice, each on a key of its own (sk-sp-)
-	// that only its own host takes, serving chat completions and Anthropic
-	// messages: on the Qwen AI platform (platform.qianwenai.com) at
-	// token-plan.maas.qianwenaiapi.com, and on Alibaba Cloud Bailian
-	// (bailian.console.aliyun.com) at token-plan.cn-beijing.maas.aliyuncs.com
-	// (#1506). The models given are the plans' text models as their
-	// overviews list them, for when the host gives no list. The two at
-	// aliyuncs.com read the plan's credits with the account's AccessKey
-	// (alibaba_usage.go); the Qwen AI platform's with a sign-in to the
-	// platform, as its own QianWen CLI does (qianwen_plan.go).
-	{ID: "qwen-token-plan", Name: "Qwen Token Plan", Short: "Qwen Plan", Icon: "qwen-color", Kind: KindVendor, Catalog: "alibaba-token-plan-cn, alibaba",
-		Chat: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", Anthropic: "https://token-plan.maas.qianwenaiapi.com/apps/anthropic",
-		Note:    "Qwen AI platform · subscription",
-		Website: "https://platform.qianwenai.com/docs/token-plan/overview", KeysURL: "https://platform.qianwenai.com/home/analytics/token-plan/individual",
-		Models:  alibabaPlanModels,
-		Drawers: alibabaPlanDrawers, Videos: alibabaPlanVideos, Speakers: alibabaPlanSpeakers, Transcribers: alibabaPlanTranscribers},
-	// Bailian's also serves the OpenAI Responses API at the same
-	// /compatible-mode/v1 base (Codex guide sets wire_api = "responses",
-	// #9203), and answers its decision model, decision-model, on
-	// System One at /compatible-mode/v1/systemone with the same key
-	// (token-plan-decision-model; the personal plan only), so a routing
-	// group can be classified by it
-	{ID: "bailian-token-plan", Name: "Bailian Token Plan", Short: "Bailian Plan", Icon: "bailian-color", Kind: KindVendor, Catalog: "alibaba-token-plan-cn, alibaba",
-		Chat: bailianTokenPlanBase, Responses: bailianTokenPlanBase, Anthropic: "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic",
-		Decide:  bailianTokenPlanBase,
-		Note:    "Alibaba Cloud Bailian · subscription",
-		Website: "https://help.aliyun.com/zh/model-studio/token-plan-overview", KeysURL: "https://bailian.console.aliyun.com/cn-beijing/subscription/token-plan/personal",
-		Models:  alibabaPlanModels,
-		Drawers: alibabaPlanDrawers, Videos: alibabaPlanVideos, Speakers: alibabaPlanSpeakers, Transcribers: alibabaPlanTranscribers},
+	// The China site's keys are specific to a host. The old DashScope
+	// endpoint stays first for keys added without a workspace ID.
+	{ID: "alibaba-cn", Name: "Bailian · Qwen", Icon: "bailian-color", Kind: KindVendor, Catalog: "alibaba",
+		Chat: beijingDashScopeBase, Responses: beijingDashScopeBase, Anthropic: "https://dashscope.aliyuncs.com/apps/anthropic",
+		Note: "Alibaba Cloud · DashScope", Website: bailianConsole, KeysURL: bailianKeys,
+		RegionLabel: "Plan", KeyPlans: true, Regions: []Region{
+			bailianAPI("dashscope", "cn-beijing", "Pay as you go · Beijing", "dashscope.aliyuncs.com"),
+			bailianWorkspaceAPI("cn-beijing", "Workspace · Beijing"),
+			// Personal and Team share the same API. Responses (#9203) and
+			// System One use the Chat Completions base too.
+			{ID: "token-plan", Name: "Token Plan · Beijing", Chat: bailianTokenPlanBase, Responses: bailianTokenPlanBase,
+				Anthropic: "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic", Decide: bailianTokenPlanBase,
+				Website: "https://help.aliyun.com/zh/model-studio/token-plan-overview", KeysURL: bailianConsole + "/cn-beijing/subscription/token-plan/personal",
+				Catalog: "alibaba-token-plan-cn, alibaba", Models: alibabaPlanModels, Drawers: alibabaPlanDrawers, Videos: alibabaPlanVideos, Speakers: alibabaPlanSpeakers, Transcribers: alibabaPlanTranscribers},
+			bailianAPI("dashscope-hk", "cn-hongkong", "Pay as you go · Hong Kong", "cn-hongkong.dashscope.aliyuncs.com"),
+			bailianWorkspaceAPI("cn-hongkong", "Workspace · Hong Kong"),
+			bailianAPI("dashscope-sg", "ap-southeast-1", "Pay as you go · Singapore", "dashscope-intl.aliyuncs.com"),
+			bailianWorkspaceAPI("ap-southeast-1", "Workspace · Singapore"),
+			bailianAPI("dashscope-us", "us-east-1", "Pay as you go · Virginia", "dashscope-us.aliyuncs.com"),
+			bailianWorkspaceAPI("us-east-1", "Workspace · Virginia"),
+			bailianWorkspaceAPI("eu-central-1", "Workspace · Frankfurt"),
+			bailianWorkspaceAPI("ap-northeast-1", "Workspace · Tokyo"),
+			{ID: "qwen-token-plan", Name: "Qwen Token Plan", Chat: qwenTokenPlanBase, Responses: qwenTokenPlanBase, Decide: qwenTokenPlanBase,
+				Anthropic: "https://token-plan.maas.qianwenaiapi.com/apps/anthropic",
+				Website:   "https://platform.qianwenai.com/docs/token-plan/overview", KeysURL: "https://platform.qianwenai.com/home/analytics/token-plan/individual",
+				Catalog: "alibaba-token-plan-cn, alibaba", Models: alibabaPlanModels, Drawers: alibabaPlanDrawers, Videos: alibabaPlanVideos, Speakers: alibabaPlanSpeakers, Transcribers: alibabaPlanTranscribers},
+			{ID: "qwen-decision", Name: "Qwen Decision Model", Decide: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+				Website: "https://www.qianwenai.com/models/decision-model", KeysURL: "https://platform.qianwenai.com/home/api-keys"},
+			// Qwen MaaS (#1194) also serves conversations. Leave the
+			// decision-only ID above intact for existing classifiers.
+			{ID: "qwen-maas", Name: "Pay as you go · Qwen", Chat: "https://maas.qianwenaiapi.com/compatible-mode/v1", Responses: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+				Anthropic: "https://maas.qianwenaiapi.com/apps/anthropic", Decide: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+				Website: "https://platform.qianwenai.com", KeysURL: "https://platform.qianwenai.com/home/api-keys"},
+		}},
 	// Alibaba Cloud's international Token Plan, the same plan at the
 	// Singapore host (sk-sp- keys, #2940). Its quota is read like Bailian's,
 	// with the account's AccessKey (alibaba_usage.go).
@@ -929,12 +934,6 @@ var presets = []PresetDef{
 				KeysURL: "https://bailian.console.aliyun.com/cn-beijing/subscription/token-plan/personal"},
 		},
 		Website: "https://help.aliyun.com/zh/model-studio/decision-model-api", KeysURL: "https://bailian.console.aliyun.com/?tab=model#/api-key"},
-	// the same decision model on the Qwen AI platform's pay as you go
-	// (#1506), at maas.qianwenaiapi.com with a key of that platform's
-	{ID: "qwen-decision", Name: "Qwen Decision Model", Short: "Qwen Decision", Icon: "qwen-color", Kind: KindVendor,
-		Decide:  "https://maas.qianwenaiapi.com/compatible-mode/v1",
-		Note:    "routes groups · picks model and effort",
-		Website: "https://www.qianwenai.com/models/decision-model", KeysURL: "https://platform.qianwenai.com/home/api-keys"},
 	// Volcengine Ark's System One API, in beta (axelburks on Discord): its
 	// pay-as-you-go /api/v1/systemone, behind the ark-beta-systemone-api
 	// header, answers with doubao-seed-2-1-lite-260915 (ArkDecision) on an
@@ -1064,7 +1063,8 @@ func mantleRegions(ids ...string) []Region {
 	return out
 }
 
-// Presets lists every preset, sponsored ones first within their kind.
+// Presets lists presets for new providers, sponsored ones first within
+// their kind. Preset still resolves the old decision-only Bailian ID.
 func Presets() []PresetDef {
 	out := make([]PresetDef, 0, len(presets))
 	for _, p := range presets {
@@ -1073,7 +1073,7 @@ func Presets() []PresetDef {
 		}
 	}
 	for _, p := range presets {
-		if !p.Sponsored {
+		if !p.Sponsored && p.ID != "bailian-decision" {
 			out = append(out, p)
 		}
 	}
@@ -1085,6 +1085,10 @@ func Presets() []PresetDef {
 // (qianfan-token-plan, v0.1.394), and Tencent Cloud's three presets, its
 // Token Plan and TokenHub's China and global pay as you go, made one.
 var presetAliases = map[string]struct{ preset, region string }{
+	"qwen-cn":             {"alibaba-cn", "dashscope"},
+	"bailian-token-plan":  {"alibaba-cn", "token-plan"},
+	"qwen-token-plan":     {"alibaba-cn", "qwen-token-plan"},
+	"qwen-decision":       {"alibaba-cn", "qwen-decision"},
 	"qianfan-token-plan":  {"baidu-qianfan", ""},
 	"tencent-token-plan":  {"tencent-cloud", "plan"},
 	"tencent-tokenhub-cn": {"tencent-cloud", "cn"},
@@ -1207,6 +1211,12 @@ func builtinPreset(id string) *PresetDef {
 // FromPreset builds a provider from a preset; the caller adds the key. An
 // id the preset carried before builds it at the region that id was.
 func FromPreset(id string) (Provider, error) {
+	return FromPresetRegion(id, "")
+}
+
+// FromPresetRegion builds a provider for the selected region. Without
+// an explicit region, an old preset id selects its original endpoint.
+func FromPresetRegion(id, region string) (Provider, error) {
 	pr := Preset(id)
 	if pr == nil {
 		return Provider{}, errorf("no preset %q — magpie presets lists them", id)
@@ -1216,12 +1226,22 @@ func FromPreset(id string) (Provider, error) {
 		Chat: pr.Chat, Responses: pr.Responses, Anthropic: pr.Anthropic, Decide: pr.Decide,
 		Catalog: pr.Catalog, Website: pr.Website, KeysURL: pr.KeysURL,
 	}
-	if a, ok := presetAliases[id]; ok && a.region != "" {
+	if a, ok := presetAliases[id]; ok {
+		// Existing Alibaba provider/model paths keep their old ids.
+		if a.preset == "alibaba-cn" {
+			p.ID = id
+		}
+		region = cmp.Or(region, a.region)
+	}
+	if region != "" {
+		region = RegionID(pr.ID, region)
 		for _, r := range pr.Regions {
-			if r.ID == a.region {
+			if r.ID == region {
 				p.atRegionOf(pr, r)
+				return p, nil
 			}
 		}
+		return Provider{}, errorf("%s has no region %q", p.Name, region)
 	}
 	return p, nil
 }

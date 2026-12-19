@@ -391,6 +391,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.smodel = msg.value
 		}
 		return m, nil
+	case picker:
+		m.pk, m.mode = msg, modePick
+		return m, nil
 	case askMsg:
 		m.openAsk(msg.a)
 		return m, nil
